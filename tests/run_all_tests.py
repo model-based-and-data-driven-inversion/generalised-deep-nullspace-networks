@@ -1,0 +1,58 @@
+"""Simple test runner using python's built-in unittest."""
+
+import unittest
+import sys
+import os
+
+# Ensure src and project root are in sys.path
+root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(root_dir, "src"))
+sys.path.insert(0, root_dir)
+
+from tests.test_operators import (
+    test_tv_gradient_and_adjoint_shapes,
+    test_tv_adjointness,
+    test_tv_prox_dual,
+    test_tv_norm_nonnegativity,
+)
+from tests.test_physics import (
+    test_downscaling_shapes_and_adjoint,
+    test_downscaling_dagger_exact_consistency,
+    test_downscaling_projection,
+)
+from tests.test_selection import (
+    test_selection_operators_feasibility_and_optimality,
+)
+
+
+class TestDeepNullspace(unittest.TestCase):
+    def test_operators_shapes(self):
+        test_tv_gradient_and_adjoint_shapes()
+
+    def test_operators_adjoint(self):
+        test_tv_adjointness()
+
+    def test_operators_prox(self):
+        test_tv_prox_dual()
+
+    def test_operators_tv_norm(self):
+        test_tv_norm_nonnegativity()
+
+    def test_physics_shapes_adjoint(self):
+        test_downscaling_shapes_and_adjoint()
+
+    def test_physics_dagger(self):
+        test_downscaling_dagger_exact_consistency()
+
+    def test_physics_projection(self):
+        test_downscaling_projection()
+
+    def test_selection_feasibility_optimality(self):
+        test_selection_operators_feasibility_and_optimality()
+
+
+if __name__ == "__main__":
+    suite = unittest.TestLoader().loadTestsFromTestCase(TestDeepNullspace)
+    runner = unittest.TextTestRunner(verbosity=2)
+    result = runner.run(suite)
+    sys.exit(0 if result.wasSuccessful() else 1)

@@ -1,0 +1,201 @@
+"""Discrete spatial operators for Total Variation (TV) regularisation.
+
+Implements:
+- Forward-difference discrete spatial gradient D with Neumann boundary conditions.
+- Exact Hilbert-space adjoint divergence D^* satisfying <D u, z> = <u, D^* z>.
+- Isotropic Total Variation norm computation ||D u||_{2,1}.
+- Proximal mapping / Euclidean ball projection for TV dual fields.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Tuple, Union, Optional
+import torch
+
+
+class TVOperator:
+    """Discrete 2D Total Variation operator with homogeneous Neumann boundary conditions.
+
+    For an image tensor u of shape (B, C, H, W) or (C, H, W):
+    - Forward gradient D: maps u to (B, C, 2, H, W) with:
+        (D_1 u)_{b,c,i,j} = u_{b,c,i+1,j} - u_{b,c,i,j}  for i < H - 1, 0 at i = H - 1
+        (D_2 u)_{b,c,i,j} = u_{b,c,i,j+1} - u_{b,c,i,j}  for j < W - 1, 0 at j = W - 1
+    - Adjoint D^*: exact Hilbert-space adjoint satisfying:
+        <D u, z>_Z = <u, D^* z>_X
+    - Negative divergence: div(z) = -D^* z
+    - Dual ball projection: radial pointwise projection onto B_alpha = {z : ||z_{b,c,i,j}||_2 <= alpha}
+    - Operator norm: ||D||^2 <= 8 in 2D.
+    """
+
+    def __init__(self, eps: float = 1e-12) -> None:
+        """Initialise TV operator.
+
+        Args:
+            eps: Small positive constant for numerical stability in norm divisions.
+        """
+        self.eps = eps
+
+    def gradient(self, u: torch.Tensor) -> torch.Tensor:
+        """Compute the forward-difference spatial gradient D(u).
+
+        Args:
+            u: Input tensor of shape (B, C, H, W) or (C, H, W).
+
+        Returns:
+            grad: Gradient tensor of shape (B, C, 2, H, W) or (C, 2, H, W).
+                  Index 0 along gradient axis: vertical differences (height / y).
+                  Index 1 along gradient axis: horizontal differences (width / x).
+        """
+        has_batch = (u.ndim == 4)
+        if not has_batch:
+            u = u.unsqueeze(0)
+
+        B, C, H, W = u.shape
+        grad = torch.zeros((B, C, 2, H, W), dtype=u.dtype, device=u.device)
+
+        # Forward difference along height (y-direction)
+        if H > 1:
+            grad[:, :, 0, :-1, :] = u[:, :, 1:, :] - u[:, :, :-1, :]
+
+        # Forward difference along width (x-direction)
+        if W > 1:
+            grad[:, :, 1, :, :-1] = u[:, :, :, 1:] - u[:, :, :, :-1]
+
+        return grad if has_batch else grad.squeeze(0)
+
+    def adjoint(self, z: torch.Tensor) -> torch.Tensor:
+        """Compute exact Hilbert-space adjoint D^*(z).
+
+        Satisfies <D u, z> = <u, D^* z> exactly for any u, z.
+
+        Args:
+            z: Dual vector field of shape (B, C, 2, H, W) or (C, 2, H, W).
+
+        Returns:
+            dstar: Tensor of shape (B, C, H, W) or (C, H, W).
+        """
+        has_batch = (z.ndim == 5)
+        if not has_batch:
+            z = z.unsqueeze(0)
+
+        B, C, _, H, W = z.shape
+        zy = z[:, :, 0, :, :]
+        zx = z[:, :, 1, :, :]
+
+        adj_y = torch.zeros((B, C, H, W), dtype=z.dtype, device=z.device)
+        adj_x = torch.zeros((B, C, H, W), dtype=z.dtype, device=z.device)
+
+        # Adjoint along height (y)
+        if H == 1:
+            pass
+        elif H == 2:
+            adj_y[:, :, 0, :] = -zy[:, :, 0, :]
+            adj_y[:, :, 1, :] = zy[:, :, 0, :]
+        else:
+            adj_y[:, :, 0, :] = -zy[:, :, 0, :]
+            adj_y[:, :, 1:-1, :] = zy[:, :, :-2, :] - zy[:, :, 1:-1, :]
+            adj_y[:, :, -1, :] = zy[:, :, -2, :]
+
+        # Adjoint along width (x)
+        if W == 1:
+            pass
+        elif W == 2:
+            adj_x[:, :, :, 0] = -zx[:, :, :, 0]
+            adj_x[:, :, :, 1] = zx[:, :, :, 0]
+        else:
+            adj_x[:, :, :, 0] = -zx[:, :, :, 0]
+            adj_x[:, :, :, 1:-1] = zx[:, :, :, :-2] - zx[:, :, :, 1:-1]
+            adj_x[:, :, :, -1] = zx[:, :, :, -2]
+
+        dstar = adj_y + adj_x
+        return dstar if has_batch else dstar.squeeze(0)
+
+    def divergence(self, z: torch.Tensor) -> torch.Tensor:
+        """Compute discrete negative divergence div(z) = -D^* z.
+
+        Args:
+            z: Dual vector field of shape (B, C, 2, H, W) or (C, 2, H, W).
+
+        Returns:
+            div: Tensor of shape (B, C, H, W) or (C, H, W).
+        """
+        return -self.adjoint(z)
+
+    def prox_dual(self, z: torch.Tensor, alpha: float = 1.0) -> torch.Tensor:
+        """Pointwise projection onto the Euclidean ball of radius alpha:
+
+        Pi_{B_alpha}(z)_{b,c,i,j} = alpha * z_{b,c,i,j} / max(alpha, ||z_{b,c,i,j}||_2)
+
+        Args:
+            z: Dual tensor of shape (B, C, 2, H, W) or (C, 2, H, W).
+            alpha: Radius of the dual ball (default: 1.0).
+
+        Returns:
+            Projected dual tensor with pointwise Euclidean norm <= alpha.
+        """
+        grad_dim = 2 if z.ndim == 5 else 1
+        norm = torch.sqrt(torch.sum(z**2, dim=grad_dim, keepdim=True) + self.eps)
+        scale = torch.clamp(norm / alpha, min=1.0)
+        return z / scale
+
+    def tv_norm(self, u: torch.Tensor, reduction: str = "sum") -> Union[float, torch.Tensor]:
+        """Compute the isotropic Total Variation norm:
+
+        TV(u) = sum_{b, c, i, j} sqrt((D_1 u)_{b,c,i,j}^2 + (D_2 u)_{b,c,i,j}^2)
+
+        Args:
+            u: Image tensor of shape (B, C, H, W) or (C, H, W).
+            reduction: 'sum', 'mean', or 'none'.
+
+        Returns:
+            Total variation scalar or per-sample tensor.
+        """
+        grad = self.gradient(u)
+        grad_dim = 2 if grad.ndim == 5 else 1
+        mag = torch.linalg.vector_norm(grad, ord=2, dim=grad_dim)
+
+        if reduction == "sum":
+            return torch.sum(mag).item()
+        elif reduction == "mean":
+            return torch.mean(mag).item()
+        elif reduction == "none":
+            # Sum over channels and spatial dimensions per batch sample
+            if mag.ndim == 4:
+                return torch.sum(mag, dim=(1, 2, 3))
+            return torch.sum(mag)
+        else:
+            raise ValueError(f"Unknown reduction: {reduction}")
+
+    @staticmethod
+    def norm_bound() -> float:
+        """Return operator norm bound ||D||^2 <= 8 in 2D."""
+        return 8.0
+
+    def verify_adjointness(
+        self,
+        shape: Tuple[int, ...] = (1, 3, 64, 64),
+        device: Union[str, torch.device] = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> float:
+        """Verify numerically that <D u, z> == <u, D^* z>.
+
+        Returns:
+            Relative duality discrepancy |<Du, z> - <u, D^*z>| / max(|<Du, z>|, |<u, D^*z>|).
+        """
+        u = torch.randn(shape, device=device, dtype=dtype)
+        if len(shape) == 4:
+            z_shape = (shape[0], shape[1], 2, shape[2], shape[3])
+        else:
+            z_shape = (shape[0], 2, shape[1], shape[2])
+        z = torch.randn(z_shape, device=device, dtype=dtype)
+
+        du = self.gradient(u)
+        dstar_z = self.adjoint(z)
+
+        inner_du_z = torch.sum(du.detach().cpu().double() * z.detach().cpu().double()).item()
+        inner_u_dstar = torch.sum(u.detach().cpu().double() * dstar_z.detach().cpu().double()).item()
+
+        denom = max(abs(inner_du_z), abs(inner_u_dstar), 1e-12)
+        rel_err = abs(inner_du_z - inner_u_dstar) / denom
+        return rel_err
