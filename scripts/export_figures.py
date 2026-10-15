@@ -3,11 +3,12 @@
 import os
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
+import numpy as np
 import torch
 import torch.nn.functional as F
 
 from deep_nullspace.physics import DownscalingPhysics
-from deep_nullspace.selection import MoorePenroseSelector, TotalVariationSelector, ProjectedInterpolationSelector
+from deep_nullspace.selection import MoorePenroseSelector, TotalVariationSelector
 from deep_nullspace.utils import load_and_preprocess_image, tensor_to_numpy, get_device
 from deep_nullspace.metrics import calculate_psnr, calculate_ssim, calculate_tv, calculate_l2_norm, calculate_relative_residual
 
@@ -32,8 +33,10 @@ def main():
     tv_selector = TotalVariationSelector(physics, max_iters=500, tol_primal=1e-5, tol_dual=1e-5, verbose=False)
     u_tv = tv_selector(g)
 
-    interp_selector = ProjectedInterpolationSelector(physics, mode="bicubic")
-    u_other = interp_selector(g)
+    # Exact null-space component r^\dagger = u^\dagger - S_TV(f) \in \mathcal{N}(K)
+    r_target = u_gt - u_tv
+    r_np = r_target.squeeze(0).detach().cpu().permute(1, 2, 0).numpy()
+    img_res = np.clip(0.5 + r_np, 0.0, 1.0)
 
     # Pixelated observation via nearest-neighbour scaling to original dimensions
     g_pixelated = F.interpolate(g, size=(H, W), mode="nearest")
@@ -41,25 +44,23 @@ def main():
     # Metrics
     res_mp = calculate_relative_residual(physics.A(u_mp), g)
     res_tv = calculate_relative_residual(physics.A(u_tv), g)
-    res_other = calculate_relative_residual(physics.A(u_other), g)
+    res_r = torch.norm(physics.A(r_target)).item() / (torch.norm(g).item() + 1e-12)
 
     l2_mp, tv_mp = calculate_l2_norm(u_mp), calculate_tv(u_mp)
     l2_tv, tv_tv = calculate_l2_norm(u_tv), calculate_tv(u_tv)
-    l2_other, tv_other = calculate_l2_norm(u_other), calculate_tv(u_other)
+    l2_r, tv_r = calculate_l2_norm(r_target), calculate_tv(r_target)
 
     psnr_mp, ssim_mp = calculate_psnr(u_mp, u_gt), calculate_ssim(u_mp, u_gt)
     psnr_tv, ssim_tv = calculate_psnr(u_tv, u_gt), calculate_ssim(u_tv, u_gt)
-    psnr_other, ssim_other = calculate_psnr(u_other, u_gt), calculate_ssim(u_other, u_gt)
 
     print(f"Moore-Penrose: L2={l2_mp:.1f}, TV={tv_mp:,.0f}, PSNR={psnr_mp:.2f}dB, SSIM={ssim_mp:.4f}, Res={res_mp:.2e}")
     print(f"TV Selection:  L2={l2_tv:.1f}, TV={tv_tv:,.0f}, PSNR={psnr_tv:.2f}dB, SSIM={ssim_tv:.4f}, Res={res_tv:.2e}")
-    print(f"Projected Bicubic: L2={l2_other:.1f}, TV={tv_other:,.0f}, PSNR={psnr_other:.2f}dB, SSIM={ssim_other:.4f}, Res={res_other:.2e}")
+    print(f"Null-Space r:  L2={l2_r:.1f}, TV={tv_r:,.0f}, Res={res_r:.2e}")
 
     img_gt = tensor_to_numpy(u_gt)
     img_g_pix = tensor_to_numpy(g_pixelated)
     img_mp = tensor_to_numpy(u_mp)
     img_tv = tensor_to_numpy(u_tv)
-    img_other = tensor_to_numpy(u_other)
 
     plt.rcParams.update({
         "font.family": "serif",
@@ -150,10 +151,10 @@ def main():
     ax_tv.set_title(r"TV selection $S_{\mathrm{TV}}(f)$", pad=8)
     style_ax(ax_tv)
 
-    ax_ot = fig2.add_subplot(gs2[0, 2])
-    ax_ot.imshow(img_other)
-    ax_ot.set_title(r"Feasible candidate $u_{\mathrm{other}} \in \mathcal{F}(f)$", pad=8)
-    style_ax(ax_ot)
+    ax_res = fig2.add_subplot(gs2[0, 2])
+    ax_res.imshow(img_res)
+    ax_res.set_title(r"Null-space component $r^\dagger = u^\dagger - S_{\mathrm{TV}}(f)$", pad=8)
+    style_ax(ax_res)
 
     for d in target_dirs:
         fig2.savefig(os.path.join(d, "fig2_feasible_candidates.pdf"), bbox_inches="tight")
