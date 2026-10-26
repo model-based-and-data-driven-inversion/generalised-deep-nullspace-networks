@@ -30,6 +30,11 @@ from tests.test_gdnsn import (
     test_gdnsn_direct_residual_baseline_and_target,
     test_gdnsn_gradients_reach_network,
 )
+from tests.test_data import (
+    test_centre_crops_shape_and_range,
+    test_find_bsds500_split_layout,
+    test_selection_pairs_cache_roundtrip,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -71,6 +76,15 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_gdnsn_gradients(self):
         test_gdnsn_gradients_reach_network()
+
+    def test_data_centre_crops(self):
+        test_centre_crops_shape_and_range()
+
+    def test_data_bsds500_layout(self):
+        test_find_bsds500_split_layout()
+
+    def test_data_cache_roundtrip(self):
+        test_selection_pairs_cache_roundtrip()
 
 
 if __name__ == "__main__":
