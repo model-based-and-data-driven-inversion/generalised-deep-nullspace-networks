@@ -41,6 +41,11 @@ from tests.test_training import (
     test_evaluate_metrics_and_consistency,
     test_fit_writes_restorable_checkpoints,
 )
+from tests.test_wavelet import (
+    test_wavelet_frame_adjoint_and_parseval,
+    test_wavelet_prox_dual,
+    test_wavelet_selection_feasibility_and_optimality,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -103,6 +108,15 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_training_checkpoints(self):
         test_fit_writes_restorable_checkpoints()
+
+    def test_wavelet_frame(self):
+        test_wavelet_frame_adjoint_and_parseval()
+
+    def test_wavelet_prox(self):
+        test_wavelet_prox_dual()
+
+    def test_wavelet_selection(self):
+        test_wavelet_selection_feasibility_and_optimality()
 
 
 if __name__ == "__main__":

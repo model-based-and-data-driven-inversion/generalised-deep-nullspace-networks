@@ -10,6 +10,8 @@ Implements:
    S_{MP}(f) = argmin_u { 1/2 ||u||_2^2 | K u = f } = K^\dagger f
 2. TotalVariationSelector:
    S_{TV}(f) = argmin_u { TV(u) | K u = f }
+   WaveletSelector:
+   S_W(f) = argmin_u { ||detail(W u)||_1 | K u = f }  (undecimated Haar frame W)
 3. ProjectedInterpolationSelector:
    S_{interp}(f) = Pi_{F(f)}(u_{interp}) = u_{interp} - K^\dagger(K u_{interp} - f)
    producing an alternative feasible candidate with standard interpolation texture.
@@ -23,7 +25,7 @@ import torch
 import torch.nn.functional as F
 
 from deep_nullspace.physics import DownscalingPhysics
-from deep_nullspace.operators import TVOperator
+from deep_nullspace.operators import TVOperator, WaveletOperator
 from deep_nullspace.solvers import solve_tv_selection
 
 
@@ -108,6 +110,19 @@ class TotalVariationSelector(SelectionOperator):
         if return_history:
             return u, history
         return u
+
+
+class WaveletSelector(TotalVariationSelector):
+    r"""Wavelet-sparsity selection operator:
+
+    S_W(f) = argmin_u { ||detail(W u)||_1  subject to  K u = f }
+
+    with W the undecimated Haar frame of :class:`WaveletOperator`, solved by the
+    same PDHG schemes as the TV selector.
+    """
+
+    def __init__(self, physics: DownscalingPhysics, levels: int = 3, **kwargs: Any) -> None:
+        super().__init__(physics, tv_op=WaveletOperator(levels=levels), **kwargs)
 
 
 class ProjectedInterpolationSelector(SelectionOperator):

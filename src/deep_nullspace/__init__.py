@@ -1,6 +1,6 @@
 """deep_nullspace: Generalised Deep Null Space Networks with Variational Selection Operators."""
 
-from deep_nullspace.operators import TVOperator
+from deep_nullspace.operators import TVOperator, WaveletOperator
 from deep_nullspace.physics import DownscalingPhysics
 from deep_nullspace.solvers import (
     solve_tv_selection,
@@ -11,6 +11,7 @@ from deep_nullspace.selection import (
     SelectionOperator,
     MoorePenroseSelector,
     TotalVariationSelector,
+    WaveletSelector,
     ProjectedInterpolationSelector,
 )
 from deep_nullspace.networks import UNet
@@ -32,6 +33,7 @@ from deep_nullspace.visualization import plot_downscaling_feasible_set_figure
 
 __all__ = [
     "TVOperator",
+    "WaveletOperator",
     "DownscalingPhysics",
     "solve_tv_selection",
     "solve_tv_selection_projected",
@@ -39,6 +41,7 @@ __all__ = [
     "SelectionOperator",
     "MoorePenroseSelector",
     "TotalVariationSelector",
+    "WaveletSelector",
     "ProjectedInterpolationSelector",
     "UNet",
     "GeneralisedDNSN",

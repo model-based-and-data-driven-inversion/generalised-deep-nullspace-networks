@@ -19,6 +19,10 @@ These instructions govern all agent behavior across this workspace.
 - Use the conda environment `gdnsn_gpu` (Python 3.10, PyTorch 2.11 + CUDA 12.8, deepinv 0.4.2).
   Activate it before running Python; calling its `python.exe` directly without activation
   leaves the MKL DLLs off `PATH` and NumPy/Matplotlib crash.
+- Scripts that import torch and plot with Matplotlib abort with `OMP: Error #15` (conda's MKL
+  NumPy and the PyTorch wheel ship different OpenMP runtimes). Set `KMP_DUPLICATE_LIB_OK=TRUE`
+  in the shell for such runs instead of hard-coding it in scripts; keep metric computations
+  on the GPU.
 - Install this package in editable mode: `pip install -e . --no-build-isolation --no-deps`.
 - Datasets live outside the repository: BSDS500 under
   `C:\Users\16257\Desktop\MScPjkt\generalized_dnsn\_data_cache\raw\BSR`, fastMRI under `D:\fastmri`.

@@ -199,3 +199,103 @@ class TVOperator:
         denom = max(abs(inner_du_z), abs(inner_u_dstar), 1e-12)
         rel_err = abs(inner_du_z - inner_u_dstar) / denom
         return rel_err
+
+
+class WaveletOperator:
+    r"""Undecimated (shift-invariant) Haar wavelet frame for sparsity-based selection.
+
+    Implements the same interface as :class:`TVOperator`, with ``gradient`` replaced
+    by the analysis operator W, so that the PDHG solvers compute
+        S_W(f) = argmin_u { ||detail(W u)||_1  subject to  K u = f }.
+
+    For an image u of shape (B, C, H, W), W u has shape (B, C, 3L + 1, H, W): the
+    vertical, horizontal and diagonal details of levels 1..L followed by the final
+    approximation. Level l uses the Haar filters (1, 1) / 2 and (1, -1) / 2 dilated by
+    2^(l-1) with periodic boundary conditions, so W is a Parseval frame
+    (W^* W = I, ||W||^2 = 1). Unlike the decimated transform, the frame does not align
+    with a point-sampling grid. The approximation coefficients are not penalised.
+    """
+
+    def __init__(self, levels: int = 3, eps: float = 1e-12) -> None:
+        if levels < 1:
+            raise ValueError(f"levels must be >= 1, got {levels}")
+        self.levels = levels
+        self.eps = eps
+
+    @staticmethod
+    def _low(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
+        return 0.5 * (a + torch.roll(a, -d, dims=dim))
+
+    @staticmethod
+    def _high(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
+        return 0.5 * (a - torch.roll(a, -d, dims=dim))
+
+    @staticmethod
+    def _low_adj(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
+        return 0.5 * (a + torch.roll(a, d, dims=dim))
+
+    @staticmethod
+    def _high_adj(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
+        return 0.5 * (a - torch.roll(a, d, dims=dim))
+
+    def gradient(self, u: torch.Tensor) -> torch.Tensor:
+        """Analysis operator W u of shape (B, C, 3L + 1, H, W) or (C, 3L + 1, H, W)."""
+        has_batch = (u.ndim == 4)
+        if not has_batch:
+            u = u.unsqueeze(0)
+        coeffs, a = [], u
+        for level in range(self.levels):
+            d = 2**level
+            low_y, high_y = self._low(a, d, -2), self._high(a, d, -2)
+            coeffs += [self._low(high_y, d, -1),   # vertical detail
+                       self._high(low_y, d, -1),   # horizontal detail
+                       self._high(high_y, d, -1)]  # diagonal detail
+            a = self._low(low_y, d, -1)
+        coeffs.append(a)
+        w = torch.stack(coeffs, dim=2)
+        return w if has_batch else w.squeeze(0)
+
+    def adjoint(self, z: torch.Tensor) -> torch.Tensor:
+        """Synthesis operator W^* z (equal to the inverse on the range of W)."""
+        has_batch = (z.ndim == 5)
+        if not has_batch:
+            z = z.unsqueeze(0)
+        a = z[:, :, -1]
+        for level in reversed(range(self.levels)):
+            d = 2**level
+            zv, zh, zd = z[:, :, 3 * level], z[:, :, 3 * level + 1], z[:, :, 3 * level + 2]
+            low_y = self._low_adj(a, d, -1) + self._high_adj(zh, d, -1)
+            high_y = self._low_adj(zv, d, -1) + self._high_adj(zd, d, -1)
+            a = self._low_adj(low_y, d, -2) + self._high_adj(high_y, d, -2)
+        return a if has_batch else a.squeeze(0)
+
+    def prox_dual(self, z: torch.Tensor, alpha: float = 1.0) -> torch.Tensor:
+        """Projection onto the dual ball of alpha * ||detail(.)||_1.
+
+        Detail coefficients are clipped to [-alpha, alpha]; the unpenalised
+        approximation coefficients have dual set {0}.
+        """
+        coeff_dim = 2 if z.ndim == 5 else 1
+        out = z.clamp(-alpha, alpha)
+        out.select(coeff_dim, -1).zero_()
+        return out
+
+    def tv_norm(self, u: torch.Tensor, reduction: str = "sum") -> Union[float, torch.Tensor]:
+        """Sparsity functional ||detail(W u)||_1 (named for interface compatibility)."""
+        w = self.gradient(u)
+        details = w[:, :, :-1] if w.ndim == 5 else w[:, :-1]
+        if reduction == "sum":
+            return torch.sum(details.abs()).item()
+        elif reduction == "mean":
+            return torch.mean(details.abs()).item()
+        elif reduction == "none":
+            if details.ndim == 5:
+                return torch.sum(details.abs(), dim=(1, 2, 3, 4))
+            return torch.sum(details.abs())
+        else:
+            raise ValueError(f"Unknown reduction: {reduction}")
+
+    @staticmethod
+    def norm_bound() -> float:
+        """Parseval frame: ||W||^2 = 1."""
+        return 1.0
