@@ -35,6 +35,12 @@ from tests.test_data import (
     test_find_bsds500_split_layout,
     test_selection_pairs_cache_roundtrip,
 )
+from tests.test_training import (
+    test_residual_loss_matches_definition,
+    test_training_reduces_residual_loss,
+    test_evaluate_metrics_and_consistency,
+    test_fit_writes_restorable_checkpoints,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -85,6 +91,18 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_data_cache_roundtrip(self):
         test_selection_pairs_cache_roundtrip()
+
+    def test_training_loss_definition(self):
+        test_residual_loss_matches_definition()
+
+    def test_training_reduces_loss(self):
+        test_training_reduces_residual_loss()
+
+    def test_training_evaluate(self):
+        test_evaluate_metrics_and_consistency()
+
+    def test_training_checkpoints(self):
+        test_fit_writes_restorable_checkpoints()
 
 
 if __name__ == "__main__":
