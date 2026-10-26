@@ -23,6 +23,13 @@ from tests.test_physics import (
 from tests.test_selection import (
     test_selection_operators_feasibility_and_optimality,
 )
+from tests.test_gdnsn import (
+    test_unet_shape_and_zero_init,
+    test_gdnsn_with_moore_penrose_is_classical_dnsn,
+    test_gdnsn_tv_data_consistency,
+    test_gdnsn_direct_residual_baseline_and_target,
+    test_gdnsn_gradients_reach_network,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -49,6 +56,21 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_selection_feasibility_optimality(self):
         test_selection_operators_feasibility_and_optimality()
+
+    def test_unet_shape_zero_init(self):
+        test_unet_shape_and_zero_init()
+
+    def test_gdnsn_classical_dnsn(self):
+        test_gdnsn_with_moore_penrose_is_classical_dnsn()
+
+    def test_gdnsn_data_consistency(self):
+        test_gdnsn_tv_data_consistency()
+
+    def test_gdnsn_baseline_and_target(self):
+        test_gdnsn_direct_residual_baseline_and_target()
+
+    def test_gdnsn_gradients(self):
+        test_gdnsn_gradients_reach_network()
 
 
 if __name__ == "__main__":

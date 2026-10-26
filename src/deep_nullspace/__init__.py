@@ -13,6 +13,8 @@ from deep_nullspace.selection import (
     TotalVariationSelector,
     ProjectedInterpolationSelector,
 )
+from deep_nullspace.networks import UNet
+from deep_nullspace.gdnsn import GeneralisedDNSN
 from deep_nullspace.metrics import (
     calculate_psnr,
     calculate_ssim,
@@ -38,6 +40,8 @@ __all__ = [
     "MoorePenroseSelector",
     "TotalVariationSelector",
     "ProjectedInterpolationSelector",
+    "UNet",
+    "GeneralisedDNSN",
     "calculate_psnr",
     "calculate_ssim",
     "calculate_nmse",
