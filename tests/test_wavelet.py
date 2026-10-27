@@ -9,22 +9,24 @@ from deep_nullspace.metrics import calculate_relative_residual
 
 def test_wavelet_frame_adjoint_and_parseval():
     torch.manual_seed(0)
-    op = WaveletOperator(levels=3)
     u = torch.randn(2, 3, 32, 24, dtype=torch.float64)
-    w = op.gradient(u)
-    assert w.shape == (2, 3, 10, 32, 24), f"Unexpected coefficient shape {tuple(w.shape)}"
+    for wavelet in ("haar", "db2", "sym4"):
+        op = WaveletOperator(levels=3, wavelet=wavelet)
+        w = op.gradient(u)
+        assert w.shape == (2, 3, 10, 32, 24), f"{wavelet}: unexpected shape {tuple(w.shape)}"
 
-    z = torch.randn_like(w)
-    lhs = torch.sum(w * z).item()
-    rhs = torch.sum(u * op.adjoint(z)).item()
-    assert abs(lhs - rhs) / max(abs(lhs), abs(rhs)) < 1e-12, f"<Wu, z> != <u, W*z>: {lhs} vs {rhs}"
+        z = torch.randn_like(w)
+        lhs = torch.sum(w * z).item()
+        rhs = torch.sum(u * op.adjoint(z)).item()
+        assert abs(lhs - rhs) / max(abs(lhs), abs(rhs)) < 1e-12, \
+            f"{wavelet}: <Wu, z> != <u, W*z>: {lhs} vs {rhs}"
 
-    # Parseval frame: W^* W = I and ||W u|| = ||u||.
-    assert torch.allclose(op.adjoint(w), u, atol=1e-12), "W^* W is not the identity"
-    assert abs(w.norm().item() - u.norm().item()) < 1e-10, "Frame is not norm preserving"
+        # Parseval frame: W^* W = I and ||W u|| = ||u||.
+        assert torch.allclose(op.adjoint(w), u, atol=1e-12), f"{wavelet}: W^* W is not the identity"
+        assert abs(w.norm().item() - u.norm().item()) < 1e-10, f"{wavelet}: not norm preserving"
 
-    unbatched = op.gradient(u[0])
-    assert torch.allclose(unbatched, w[0]) and torch.allclose(op.adjoint(unbatched), u[0])
+        unbatched = op.gradient(u[0])
+        assert torch.allclose(unbatched, w[0]) and torch.allclose(op.adjoint(unbatched), u[0])
 
 
 def test_wavelet_prox_dual():
@@ -42,7 +44,8 @@ def test_wavelet_selection_feasibility_and_optimality():
     torch.manual_seed(42)
     g = physics.A(torch.rand(1, *img_size))
 
-    wav_selector = WaveletSelector(physics, levels=3, max_iters=2000, method="projected")
+    wav_selector = WaveletSelector(physics, levels=3, wavelet="db2", max_iters=2000,
+                                   method="projected")
     u_wav = wav_selector(g)
     u_mp = MoorePenroseSelector(physics)(g)
     u_tv = TotalVariationSelector(physics, max_iters=2000, method="projected")(g)

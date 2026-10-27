@@ -86,11 +86,14 @@ def main():
     parser.add_argument("--test-cache", type=str, required=True)
     parser.add_argument("--checkpoint", type=str, required=True)
     parser.add_argument("--out", type=str, default=None,
-                        help="Output directory (default: <checkpoint dir>/eval_<cache name>).")
-    parser.add_argument("--selector-iters", type=int, default=10000,
+                        help="Output directory (default: <checkpoint dir>/eval_<cache>_<wavelet>).")
+    parser.add_argument("--selector-iters", type=int, default=20000,
                         help="Max PDHG iterations for S_W(f) and the second selection S(K T).")
     parser.add_argument("--tol", type=float, default=1e-5)
-    parser.add_argument("--wavelet-levels", type=int, default=3)
+    parser.add_argument("--wavelet", type=str, default="db2",
+                        help="Orthogonal PyWavelets wavelet of the undecimated frame (e.g. haar, db2).")
+    parser.add_argument("--wavelet-levels", type=int, default=1,
+                        help="Frame levels (1 was best on the BSDS500 x4 validation split).")
     parser.add_argument("--figure-index", type=int, default=None,
                         help="Test image for the single-image figures (default: median G-DNSN gain).")
     parser.add_argument("--comparison-indices", type=int, nargs="*", default=None,
@@ -103,7 +106,7 @@ def main():
     meta = data.metadata
     names = meta.get("names", [str(i) for i in range(len(data))])
     out_dir = Path(args.out) if args.out else \
-        Path(args.checkpoint).parent / f"eval_{Path(args.test_cache).stem}"
+        Path(args.checkpoint).parent / f"eval_{Path(args.test_cache).stem}_{args.wavelet}"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     img_size = (meta["channels"], meta["size"], meta["size"])
@@ -111,7 +114,7 @@ def main():
                                  filter=meta["filter"], device=device)
     tv_selector = TotalVariationSelector(physics, max_iters=args.selector_iters,
                                          tol_step=args.tol, method="auto")
-    wavelet_selector = WaveletSelector(physics, levels=args.wavelet_levels,
+    wavelet_selector = WaveletSelector(physics, levels=args.wavelet_levels, wavelet=args.wavelet,
                                        max_iters=args.selector_iters, tol_step=args.tol,
                                        method="auto")
     checkpoint = torch.load(args.checkpoint, map_location=device)
@@ -120,6 +123,9 @@ def main():
     model = GeneralisedDNSN(physics, tv_selector, network)
     load_checkpoint(args.checkpoint, model, map_location=device)
     model.network.eval()
+
+    METHODS["wavelet"] = rf"Wavelet selection $S_{{W}}(f)$ ({args.wavelet})"
+    TABLE_NAMES["wavelet"] = f"Wavelet selection ({args.wavelet}, {args.wavelet_levels} levels)"
 
     # ---------------------------------------------------------------
     # Reconstructions

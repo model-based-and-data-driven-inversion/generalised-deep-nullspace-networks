@@ -11,7 +11,7 @@ Implements:
 2. TotalVariationSelector:
    S_{TV}(f) = argmin_u { TV(u) | K u = f }
    WaveletSelector:
-   S_W(f) = argmin_u { ||detail(W u)||_1 | K u = f }  (undecimated Haar frame W)
+   S_W(f) = argmin_u { ||detail(W u)||_1 | K u = f }  (undecimated wavelet frame W)
 3. ProjectedInterpolationSelector:
    S_{interp}(f) = Pi_{F(f)}(u_{interp}) = u_{interp} - K^\dagger(K u_{interp} - f)
    producing an alternative feasible candidate with standard interpolation texture.
@@ -117,12 +117,15 @@ class WaveletSelector(TotalVariationSelector):
 
     S_W(f) = argmin_u { ||detail(W u)||_1  subject to  K u = f }
 
-    with W the undecimated Haar frame of :class:`WaveletOperator`, solved by the
+    with W the undecimated orthogonal wavelet frame of :class:`WaveletOperator`
+    (e.g. wavelet='haar' or 'db2'), solved by the
     same PDHG schemes as the TV selector.
     """
 
-    def __init__(self, physics: DownscalingPhysics, levels: int = 3, **kwargs: Any) -> None:
-        super().__init__(physics, tv_op=WaveletOperator(levels=levels), **kwargs)
+    def __init__(self, physics: DownscalingPhysics, levels: int = 3, wavelet: str = "haar",
+                 **kwargs: Any) -> None:
+        super().__init__(physics, tv_op=WaveletOperator(levels=levels, wavelet=wavelet),
+                         **kwargs)
 
 
 class ProjectedInterpolationSelector(SelectionOperator):

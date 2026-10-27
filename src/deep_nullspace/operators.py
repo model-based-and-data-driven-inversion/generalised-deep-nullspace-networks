@@ -202,7 +202,7 @@ class TVOperator:
 
 
 class WaveletOperator:
-    r"""Undecimated (shift-invariant) Haar wavelet frame for sparsity-based selection.
+    r"""Undecimated (shift-invariant) orthogonal wavelet frame for sparsity-based selection.
 
     Implements the same interface as :class:`TVOperator`, with ``gradient`` replaced
     by the analysis operator W, so that the PDHG solvers compute
@@ -210,47 +210,48 @@ class WaveletOperator:
 
     For an image u of shape (B, C, H, W), W u has shape (B, C, 3L + 1, H, W): the
     vertical, horizontal and diagonal details of levels 1..L followed by the final
-    approximation. Level l uses the Haar filters (1, 1) / 2 and (1, -1) / 2 dilated by
-    2^(l-1) with periodic boundary conditions, so W is a Parseval frame
+    approximation. Level l applies the orthogonal wavelet filters (h, g) of
+    ``wavelet`` (any PyWavelets orthogonal wavelet, e.g. 'haar', 'db2', 'sym4'),
+    scaled by 1/sqrt(2) and dilated by 2^(l-1) (a trous), with periodic boundary
+    conditions. Since |H|^2 + |G|^2 = 2 for orthogonal filters, W is a Parseval frame
     (W^* W = I, ||W||^2 = 1). Unlike the decimated transform, the frame does not align
     with a point-sampling grid. The approximation coefficients are not penalised.
     """
 
-    def __init__(self, levels: int = 3, eps: float = 1e-12) -> None:
+    def __init__(self, levels: int = 3, wavelet: str = "haar", eps: float = 1e-12) -> None:
         if levels < 1:
             raise ValueError(f"levels must be >= 1, got {levels}")
+        import pywt
+
+        w = pywt.Wavelet(wavelet)
+        if not w.orthogonal:
+            raise ValueError(f"wavelet '{wavelet}' is not orthogonal")
         self.levels = levels
+        self.wavelet = wavelet
         self.eps = eps
+        self._lo = [c / math.sqrt(2.0) for c in w.dec_lo]
+        self._hi = [c / math.sqrt(2.0) for c in w.dec_hi]
 
     @staticmethod
-    def _low(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
-        return 0.5 * (a + torch.roll(a, -d, dims=dim))
-
-    @staticmethod
-    def _high(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
-        return 0.5 * (a - torch.roll(a, -d, dims=dim))
-
-    @staticmethod
-    def _low_adj(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
-        return 0.5 * (a + torch.roll(a, d, dims=dim))
-
-    @staticmethod
-    def _high_adj(a: torch.Tensor, d: int, dim: int) -> torch.Tensor:
-        return 0.5 * (a - torch.roll(a, d, dims=dim))
+    def _filter(a: torch.Tensor, taps, d: int, dim: int, adjoint: bool = False) -> torch.Tensor:
+        """Periodic correlation sum_k taps[k] a[. + k d] along ``dim`` (or its adjoint)."""
+        sign = 1 if adjoint else -1
+        return sum(c * torch.roll(a, sign * k * d, dims=dim) for k, c in enumerate(taps))
 
     def gradient(self, u: torch.Tensor) -> torch.Tensor:
         """Analysis operator W u of shape (B, C, 3L + 1, H, W) or (C, 3L + 1, H, W)."""
         has_batch = (u.ndim == 4)
         if not has_batch:
             u = u.unsqueeze(0)
+        lo, hi, filt = self._lo, self._hi, self._filter
         coeffs, a = [], u
         for level in range(self.levels):
             d = 2**level
-            low_y, high_y = self._low(a, d, -2), self._high(a, d, -2)
-            coeffs += [self._low(high_y, d, -1),   # vertical detail
-                       self._high(low_y, d, -1),   # horizontal detail
-                       self._high(high_y, d, -1)]  # diagonal detail
-            a = self._low(low_y, d, -1)
+            low_y, high_y = filt(a, lo, d, -2), filt(a, hi, d, -2)
+            coeffs += [filt(high_y, lo, d, -1),   # vertical detail
+                       filt(low_y, hi, d, -1),    # horizontal detail
+                       filt(high_y, hi, d, -1)]   # diagonal detail
+            a = filt(low_y, lo, d, -1)
         coeffs.append(a)
         w = torch.stack(coeffs, dim=2)
         return w if has_batch else w.squeeze(0)
@@ -260,13 +261,14 @@ class WaveletOperator:
         has_batch = (z.ndim == 5)
         if not has_batch:
             z = z.unsqueeze(0)
+        lo, hi, filt = self._lo, self._hi, self._filter
         a = z[:, :, -1]
         for level in reversed(range(self.levels)):
             d = 2**level
             zv, zh, zd = z[:, :, 3 * level], z[:, :, 3 * level + 1], z[:, :, 3 * level + 2]
-            low_y = self._low_adj(a, d, -1) + self._high_adj(zh, d, -1)
-            high_y = self._low_adj(zv, d, -1) + self._high_adj(zd, d, -1)
-            a = self._low_adj(low_y, d, -2) + self._high_adj(high_y, d, -2)
+            low_y = filt(a, lo, d, -1, True) + filt(zh, hi, d, -1, True)
+            high_y = filt(zv, lo, d, -1, True) + filt(zd, hi, d, -1, True)
+            a = filt(low_y, lo, d, -2, True) + filt(high_y, hi, d, -2, True)
         return a if has_batch else a.squeeze(0)
 
     def prox_dual(self, z: torch.Tensor, alpha: float = 1.0) -> torch.Tensor:
