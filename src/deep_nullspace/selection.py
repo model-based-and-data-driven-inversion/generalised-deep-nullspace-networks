@@ -163,3 +163,40 @@ class ProjectedInterpolationSelector(SelectionOperator):
 
         u_proj = self.physics.project_feasible(u_interp, f)
         return u_proj if has_batch else u_proj.squeeze(0)
+
+
+SELECTORS = ("mp", "tv", "wavelet")
+
+
+def build_selector(
+    physics: DownscalingPhysics,
+    kind: str = "tv",
+    wavelet: str = "db2",
+    wavelet_levels: int = 1,
+    **solver_kwargs: Any,
+) -> SelectionOperator:
+    """Construct a selection operator by name.
+
+    Args:
+        physics: Forward operator K.
+        kind: 'mp' (Moore-Penrose), 'tv' or 'wavelet'.
+        wavelet: Orthogonal wavelet of the frame (kind='wavelet').
+        wavelet_levels: Number of frame levels (kind='wavelet').
+        **solver_kwargs: PDHG settings (max_iters, tol_step, method, ...); ignored for 'mp'.
+    """
+    if kind == "mp":
+        return MoorePenroseSelector(physics)
+    if kind == "tv":
+        return TotalVariationSelector(physics, **solver_kwargs)
+    if kind == "wavelet":
+        return WaveletSelector(physics, levels=wavelet_levels, wavelet=wavelet, **solver_kwargs)
+    raise ValueError(f"Unknown selector '{kind}'. Choose from {SELECTORS}.")
+
+
+def selector_tag(kind: str = "tv", wavelet: str = "db2", wavelet_levels: int = 1) -> str:
+    """Short name of a selector configuration, used in cache and run names ('' for TV)."""
+    if kind == "tv":
+        return ""
+    if kind == "wavelet":
+        return f"_{wavelet}L{wavelet_levels}"
+    return f"_{kind}"

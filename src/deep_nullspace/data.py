@@ -19,7 +19,8 @@ import torch
 from torch.utils.data import Dataset
 
 from deep_nullspace.physics import DownscalingPhysics
-from deep_nullspace.selection import SelectionOperator, TotalVariationSelector
+from deep_nullspace.selection import (SelectionOperator, TotalVariationSelector,
+                                      build_selector)
 from deep_nullspace.metrics import calculate_relative_residual
 from deep_nullspace.utils import load_and_preprocess_image
 
@@ -133,6 +134,14 @@ def save_selection_cache(path: Union[str, Path], pairs: Dict[str, Any],
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save({**pairs, "metadata": metadata}, path)
+
+
+def selector_from_metadata(physics: DownscalingPhysics, metadata: Dict[str, Any],
+                           **solver_kwargs: Any) -> SelectionOperator:
+    """Rebuild the selection operator a cache was computed with (TV for old caches)."""
+    return build_selector(physics, metadata.get("selector", "tv"),
+                          wavelet=metadata.get("wavelet", "db2"),
+                          wavelet_levels=metadata.get("wavelet_levels", 1), **solver_kwargs)
 
 
 class SelectionPairDataset(Dataset):

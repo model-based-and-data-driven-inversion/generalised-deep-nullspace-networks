@@ -58,3 +58,20 @@ def test_selection_pairs_cache_roundtrip():
     assert torch.equal(u_1, pairs["u"][1]) and torch.equal(s_1, pairs["selection"][1]), \
         "Dataset must return the cached triple"
     assert torch.equal(f_1, pairs["f"][1]), "Dataset must return the cached measurement"
+
+
+def test_selector_factory_and_metadata():
+    from deep_nullspace.selection import (MoorePenroseSelector, WaveletSelector, build_selector,
+                                          selector_tag)
+    from deep_nullspace.data import selector_from_metadata
+
+    physics = DownscalingPhysics(img_size=(1, 16, 16), factor=2, filter=None)
+    assert isinstance(build_selector(physics, "mp", max_iters=10), MoorePenroseSelector)
+    tv = selector_from_metadata(physics, {"factor": 2}, max_iters=7)
+    assert type(tv) is TotalVariationSelector and tv.max_iters == 7, "Old caches must give TV"
+    wav = selector_from_metadata(physics, {"selector": "wavelet", "wavelet": "db2",
+                                           "wavelet_levels": 1})
+    assert isinstance(wav, WaveletSelector) and wav.tv_op.wavelet == "db2"
+    assert wav.tv_op.levels == 1
+    assert [selector_tag("tv"), selector_tag("wavelet", "db2", 1), selector_tag("mp")] == \
+        ["", "_db2L1", "_mp"], "Unexpected cache tags"

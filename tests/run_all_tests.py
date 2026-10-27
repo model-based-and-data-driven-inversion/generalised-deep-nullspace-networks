@@ -34,6 +34,7 @@ from tests.test_data import (
     test_centre_crops_shape_and_range,
     test_find_bsds500_split_layout,
     test_selection_pairs_cache_roundtrip,
+    test_selector_factory_and_metadata,
 )
 from tests.test_training import (
     test_residual_loss_matches_definition,
@@ -96,6 +97,9 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_data_cache_roundtrip(self):
         test_selection_pairs_cache_roundtrip()
+
+    def test_data_selector_factory(self):
+        test_selector_factory_and_metadata()
 
     def test_training_loss_definition(self):
         test_residual_loss_matches_definition()

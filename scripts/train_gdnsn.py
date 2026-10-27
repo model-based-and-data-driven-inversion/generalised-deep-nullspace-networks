@@ -22,10 +22,9 @@ import torch
 from torch.utils.data import DataLoader
 
 from deep_nullspace.physics import DownscalingPhysics
-from deep_nullspace.selection import TotalVariationSelector
 from deep_nullspace.networks import UNet
 from deep_nullspace.gdnsn import GeneralisedDNSN
-from deep_nullspace.data import SelectionPairDataset
+from deep_nullspace.data import SelectionPairDataset, selector_from_metadata
 from deep_nullspace.training import fit, LOSSES
 from deep_nullspace.utils import get_device
 
@@ -61,7 +60,7 @@ def main():
     train_set = SelectionPairDataset(args.train_cache, indices=indices)
     val_set = SelectionPairDataset(args.val_cache, indices=indices)
     meta = train_set.metadata
-    for key in ("size", "channels", "factor", "filter"):
+    for key in ("size", "channels", "factor", "filter", "selector", "wavelet", "wavelet_levels"):
         if meta.get(key) != val_set.metadata.get(key):
             raise ValueError(f"Train/val caches disagree on '{key}': "
                              f"{meta.get(key)} vs {val_set.metadata.get(key)}")
@@ -69,7 +68,7 @@ def main():
     img_size = (meta["channels"], meta["size"], meta["size"])
     physics = DownscalingPhysics(img_size=img_size, factor=meta["factor"],
                                  filter=meta["filter"], device=device)
-    selector = TotalVariationSelector(physics, max_iters=args.val_selector_iters,
+    selector = selector_from_metadata(physics, meta, max_iters=args.val_selector_iters,
                                       tol_step=args.val_selector_tol, method="auto")
     network = UNet(in_channels=meta["channels"], out_channels=meta["channels"],
                    base_channels=args.base_channels).to(device)
@@ -87,7 +86,8 @@ def main():
         log_file.write(message + "\n")
         log_file.flush()
 
-    log(f"Device {device} | {img_size} x{meta['factor']} | train {len(train_set)} "
+    log(f"Device {device} | {img_size} x{meta['factor']} | selector {meta.get('selector', 'tv')} "
+        f"| train {len(train_set)} "
         f"val {len(val_set)} | U-Net {config['n_parameters'] / 1e6:.1f}M params")
 
     train_loader = DataLoader(train_set, batch_size=args.batch_size, shuffle=True)
