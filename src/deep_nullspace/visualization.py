@@ -106,11 +106,15 @@ def plot_downscaling_feasible_set_figure(
     # Top Row: Ground Truth, Measurement, and Concept Explanation
     # =========================================================================
 
+    is_gray = (img_gt.ndim == 2)
+    imshow_kwargs = {"cmap": "gray", "vmin": 0.0, "vmax": 1.0} if is_gray else {}
+    mode_label = "Grayscale" if is_gray else "RGB"
+
     # 1. Ground Truth
     ax_gt = fig.add_subplot(gs[0, 0])
-    ax_gt.imshow(img_gt)
+    ax_gt.imshow(img_gt, **imshow_kwargs)
     H, W = img_gt.shape[:2]
-    ax_gt.set_title(r"$\mathbf{True\ Image\ } u^\star$" + f"\n({H}×{W} RGB)", fontweight="bold", pad=8)
+    ax_gt.set_title(r"$\mathbf{True\ Image\ } u^\star$" + f"\n({H}×{W} {mode_label})", fontweight="bold", pad=8)
     style_image_ax(ax_gt, "#212529", border_width=1.5)
 
     if crop_box is not None:
@@ -124,7 +128,7 @@ def plot_downscaling_feasible_set_figure(
     # 2. Measurement g
     ax_g = fig.add_subplot(gs[0, 1])
     h_lr, w_lr = img_g.shape[:2]
-    ax_g.imshow(img_g, interpolation="nearest")
+    ax_g.imshow(img_g, interpolation="nearest", **imshow_kwargs)
     ax_g.set_title(
         rf"$\mathbf{{Measurement\ }} g = K u^\star$" + f"\n({h_lr}×{w_lr} downscaled {physics.factor}×)",
         fontweight="bold",
@@ -177,7 +181,7 @@ def plot_downscaling_feasible_set_figure(
 
     # 4. Moore-Penrose Inverse K^\dagger g
     ax_mp = fig.add_subplot(gs[1, 0])
-    ax_mp.imshow(img_mp)
+    ax_mp.imshow(img_mp, **imshow_kwargs)
     mp_title = (
         r"$\mathbf{Moore\text{--}Penrose\ } K^\dagger g$" + "\n"
         rf"$\min \frac{{1}}{{2}}\|u\|_2^2 \quad \text{{s.t. }} K u = g$"
@@ -200,7 +204,7 @@ def plot_downscaling_feasible_set_figure(
 
     # 5. Total Variation Selection S_{TV}(g)
     ax_tv = fig.add_subplot(gs[1, 1])
-    ax_tv.imshow(img_tv)
+    ax_tv.imshow(img_tv, **imshow_kwargs)
     tv_title = (
         r"$\mathbf{TV\ Selection\ } S_{\mathrm{TV}}(g)$" + "\n"
         r"$\min \mathrm{TV}(u) \quad \text{s.t. } K u = g$"
@@ -223,7 +227,7 @@ def plot_downscaling_feasible_set_figure(
 
     # 6. Another Feasible Completion (Projected Bicubic)
     ax_other = fig.add_subplot(gs[1, 2])
-    ax_other.imshow(img_other)
+    ax_other.imshow(img_other, **imshow_kwargs)
     other_title = (
         r"$\mathbf{Projected\ Bicubic\ } u_{\mathrm{other}}$" + "\n"
         r"$\Pi_{\mathcal{F}(g)}(u_{\mathrm{bicubic}}) \in \mathcal{F}(g)$"

@@ -95,16 +95,22 @@ def main():
         default=None,
         help="Device to use ('cpu', 'cuda', 'mps'). Default: auto-detect.",
     )
+    parser.add_argument(
+        "--grayscale",
+        action="store_true",
+        help="Convert input image to single-channel grayscale (default: False).",
+    )
     args = parser.parse_args()
 
     # Determine device
     device = torch.device(args.device) if args.device is not None else get_device()
     size_str = f"{args.size}x{args.size}" if args.size is not None else "original full resolution"
+    mode_str = "Grayscale" if args.grayscale else "RGB"
     print(f"============================================================")
     print(f"Deep Null Space - Downscaling Variational Selection Operator")
     print(f"============================================================")
     print(f"Device: {device}")
-    print(f"Image: {args.image} (target size: {size_str})")
+    print(f"Image: {args.image} (target size: {size_str}, mode: {mode_str})")
     print(f"Downscaling Factor: {args.factor}x")
     print(f"Stopping Tolerances: tol_primal={args.tol_primal:.1e}, tol_dual={args.tol_dual:.1e}")
 
@@ -114,12 +120,13 @@ def main():
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         img_path = os.path.join(base_dir, args.image)
 
-    # 1. Load real RGB image (full resolution if args.size is None)
+    # 1. Load real image (full resolution if args.size is None)
     crop_size = (args.size, args.size) if args.size is not None else None
     u_gt = load_and_preprocess_image(
         img_path,
         size=crop_size,
         device=device,
+        grayscale=args.grayscale,
     )
     B, C, H, W = u_gt.shape
     print(f"Loaded ground truth image: shape {tuple(u_gt.shape)}, dtype {u_gt.dtype}")
