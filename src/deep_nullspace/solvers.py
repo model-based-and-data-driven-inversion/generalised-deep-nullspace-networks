@@ -93,10 +93,10 @@ def solve_tv_selection_projected(
 
     # Initialise dual field z = 0
     B, C, H, W = u_k.shape
-    z_k = torch.zeros_like(tv_op.gradient(u_k))
+    z_k = torch.zeros((B, C, 2, H, W), dtype=u_k.dtype, device=u_k.device)
 
-    # Step sizes: tau * sigma * ||D||^2 < 1 (||D||^2 <= 8 for TV)
-    norm_D = tv_op.norm_bound()**0.5
+    # Step sizes: tau * sigma * ||D||^2 < 1
+    norm_D = 8.0**0.5
     tau = step_factor / norm_D
     sigma = step_factor / norm_D
 
@@ -248,10 +248,10 @@ def solve_tv_selection_saddle(
 
     # Dual variables: p (measurement) and z (spatial gradient)
     p_k = torch.zeros_like(f)
-    z_k = torch.zeros_like(tv_op.gradient(u_k))
+    z_k = torch.zeros((B, C, 2, H, W), dtype=u_k.dtype, device=u_k.device)
 
     # Step sizes: tau * sigma * (||K||^2 + ||D||^2) < 1
-    L = (physics.norm_sq + tv_op.norm_bound())**0.5
+    L = (physics.norm_sq + 8.0)**0.5
     tau = step_factor / L
     sigma = step_factor / L
 

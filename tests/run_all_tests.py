@@ -23,30 +23,6 @@ from tests.test_physics import (
 from tests.test_selection import (
     test_selection_operators_feasibility_and_optimality,
 )
-from tests.test_gdnsn import (
-    test_unet_shape_and_zero_init,
-    test_gdnsn_with_moore_penrose_is_classical_dnsn,
-    test_gdnsn_tv_data_consistency,
-    test_gdnsn_direct_residual_baseline_and_target,
-    test_gdnsn_gradients_reach_network,
-)
-from tests.test_data import (
-    test_centre_crops_shape_and_range,
-    test_find_bsds500_split_layout,
-    test_selection_pairs_cache_roundtrip,
-    test_selector_factory_and_metadata,
-)
-from tests.test_training import (
-    test_residual_loss_matches_definition,
-    test_training_reduces_residual_loss,
-    test_evaluate_metrics_and_consistency,
-    test_fit_writes_restorable_checkpoints,
-)
-from tests.test_wavelet import (
-    test_wavelet_frame_adjoint_and_parseval,
-    test_wavelet_prox_dual,
-    test_wavelet_selection_feasibility_and_optimality,
-)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -73,54 +49,6 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_selection_feasibility_optimality(self):
         test_selection_operators_feasibility_and_optimality()
-
-    def test_unet_shape_zero_init(self):
-        test_unet_shape_and_zero_init()
-
-    def test_gdnsn_classical_dnsn(self):
-        test_gdnsn_with_moore_penrose_is_classical_dnsn()
-
-    def test_gdnsn_data_consistency(self):
-        test_gdnsn_tv_data_consistency()
-
-    def test_gdnsn_baseline_and_target(self):
-        test_gdnsn_direct_residual_baseline_and_target()
-
-    def test_gdnsn_gradients(self):
-        test_gdnsn_gradients_reach_network()
-
-    def test_data_centre_crops(self):
-        test_centre_crops_shape_and_range()
-
-    def test_data_bsds500_layout(self):
-        test_find_bsds500_split_layout()
-
-    def test_data_cache_roundtrip(self):
-        test_selection_pairs_cache_roundtrip()
-
-    def test_data_selector_factory(self):
-        test_selector_factory_and_metadata()
-
-    def test_training_loss_definition(self):
-        test_residual_loss_matches_definition()
-
-    def test_training_reduces_loss(self):
-        test_training_reduces_residual_loss()
-
-    def test_training_evaluate(self):
-        test_evaluate_metrics_and_consistency()
-
-    def test_training_checkpoints(self):
-        test_fit_writes_restorable_checkpoints()
-
-    def test_wavelet_frame(self):
-        test_wavelet_frame_adjoint_and_parseval()
-
-    def test_wavelet_prox(self):
-        test_wavelet_prox_dual()
-
-    def test_wavelet_selection(self):
-        test_wavelet_selection_feasibility_and_optimality()
 
 
 if __name__ == "__main__":

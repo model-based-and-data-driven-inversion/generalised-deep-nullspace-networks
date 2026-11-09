@@ -38,8 +38,3 @@ ENV/
 htmlcov/
 .matplotlib_cache/
 .DS_Store
-
-# Cached training data and outputs
-data_cache/
-checkpoints/
-runs/
