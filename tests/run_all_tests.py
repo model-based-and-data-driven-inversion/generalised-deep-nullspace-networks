@@ -22,6 +22,9 @@ from tests.test_physics import (
 )
 from tests.test_selection import (
     test_selection_operators_feasibility_and_optimality,
+    test_tgv_operator_and_selector,
+    test_inpainting_physics_and_range_penalty,
+    test_single_pixel_hadamard_and_selectors,
 )
 from tests.test_gdnsn import (
     test_unet_shape_and_zero_init,
@@ -31,6 +34,8 @@ from tests.test_gdnsn import (
     test_gdnsn_gradients_reach_network,
 )
 from tests.test_data import (
+    test_afhq_cat_ordered_split,
+    test_download_afhq_cat_export_and_resume,
     test_centre_crops_shape_and_range,
     test_find_bsds500_split_layout,
     test_selection_pairs_cache_roundtrip,
@@ -38,18 +43,42 @@ from tests.test_data import (
 )
 from tests.test_training import (
     test_residual_loss_matches_definition,
+    test_huber_residual_loss,
+    test_ssim_reconstruction_loss,
+    test_new_losses_training_and_checkpointing,
     test_training_reduces_residual_loss,
     test_evaluate_metrics_and_consistency,
     test_fit_writes_restorable_checkpoints,
 )
 from tests.test_wavelet import (
+    test_wavelet_defaults_and_cache_metadata,
     test_wavelet_frame_adjoint_and_parseval,
     test_wavelet_prox_dual,
     test_wavelet_selection_feasibility_and_optimality,
 )
+from tests.test_mri import (
+    test_mri_algebra_and_selectors,
+    test_mri_cache_roundtrip,
+    test_morozov_discrepancy_and_joint_training,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
+    def test_mri_physics_and_training(self):
+        test_mri_algebra_and_selectors()
+
+    def test_mri_caches(self):
+        test_mri_cache_roundtrip()
+
+    def test_mri_morozov_noisy(self):
+        test_morozov_discrepancy_and_joint_training()
+
+    def test_data_afhq_split(self):
+        test_afhq_cat_ordered_split()
+
+    def test_data_afhq_download(self):
+        test_download_afhq_cat_export_and_resume()
+
     def test_operators_shapes(self):
         test_tv_gradient_and_adjoint_shapes()
 
@@ -73,6 +102,15 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_selection_feasibility_optimality(self):
         test_selection_operators_feasibility_and_optimality()
+
+    def test_selection_tgv(self):
+        test_tgv_operator_and_selector()
+
+    def test_inpainting_and_range_penalty(self):
+        test_inpainting_physics_and_range_penalty()
+
+    def test_single_pixel_hadamard(self):
+        test_single_pixel_hadamard_and_selectors()
 
     def test_unet_shape_zero_init(self):
         test_unet_shape_and_zero_init()
@@ -104,6 +142,15 @@ class TestDeepNullspace(unittest.TestCase):
     def test_training_loss_definition(self):
         test_residual_loss_matches_definition()
 
+    def test_training_huber(self):
+        test_huber_residual_loss()
+
+    def test_training_ssim(self):
+        test_ssim_reconstruction_loss()
+
+    def test_training_new_losses_checkpoints(self):
+        test_new_losses_training_and_checkpointing()
+
     def test_training_reduces_loss(self):
         test_training_reduces_residual_loss()
 
@@ -115,6 +162,9 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_wavelet_frame(self):
         test_wavelet_frame_adjoint_and_parseval()
+
+    def test_wavelet_defaults(self):
+        test_wavelet_defaults_and_cache_metadata()
 
     def test_wavelet_prox(self):
         test_wavelet_prox_dual()

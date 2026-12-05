@@ -218,7 +218,7 @@ class WaveletOperator:
     with a point-sampling grid. The approximation coefficients are not penalised.
     """
 
-    def __init__(self, levels: int = 3, wavelet: str = "haar", eps: float = 1e-12) -> None:
+    def __init__(self, levels: int = 3, wavelet: str = "db8", eps: float = 1e-12) -> None:
         if levels < 1:
             raise ValueError(f"levels must be >= 1, got {levels}")
         import pywt
@@ -301,3 +301,112 @@ class WaveletOperator:
     def norm_bound() -> float:
         """Parseval frame: ||W||^2 = 1."""
         return 1.0
+
+
+class TGVOperator:
+    r"""Discrete 2D Second-Order Total Generalised Variation (TGV^2) operator.
+
+    TGV^2_{alpha1, alpha0}(u) = min_w  alpha1 * ||D u - w||_{2,1} + alpha0 * ||E w||_{F,1},
+    where D is the forward-difference gradient (TVOperator) and E is the
+    symmetrised backward-difference gradient stored in orthonormal Frobenius
+    coordinates (E_yy, E_xx, sqrt(2) * E_yx) of shape (B, C, 3, H, W).
+    """
+
+    def __init__(self, alpha1: float = 1.0, alpha0: float = 2.0, eps: float = 1e-12) -> None:
+        self.alpha1 = float(alpha1)
+        self.alpha0 = float(alpha0)
+        self.eps = eps
+        self.tv_op = TVOperator(eps=eps)
+
+    @staticmethod
+    def _backward_y(a: torch.Tensor) -> torch.Tensor:
+        """Backward difference with homogeneous Neumann boundary (zero on constant fields)."""
+        out = torch.zeros_like(a)
+        if a.shape[-2] > 1:
+            out[..., 1:, :] = a[..., 1:, :] - a[..., :-1, :]
+        return out
+
+    @staticmethod
+    def _backward_x(a: torch.Tensor) -> torch.Tensor:
+        """Backward difference with homogeneous Neumann boundary (zero on constant fields)."""
+        out = torch.zeros_like(a)
+        if a.shape[-1] > 1:
+            out[..., :, 1:] = a[..., :, 1:] - a[..., :, :-1]
+        return out
+
+    @staticmethod
+    def _backward_y_adj(b: torch.Tensor) -> torch.Tensor:
+        """Exact Hilbert-space adjoint of _backward_y."""
+        out = torch.zeros_like(b)
+        h = b.shape[-2]
+        if h == 2:
+            out[..., 0, :] = -b[..., 1, :]
+            out[..., 1, :] = b[..., 1, :]
+        elif h > 2:
+            out[..., 0, :] = -b[..., 1, :]
+            out[..., 1:-1, :] = b[..., 1:-1, :] - b[..., 2:, :]
+            out[..., -1, :] = b[..., -1, :]
+        return out
+
+    @staticmethod
+    def _backward_x_adj(b: torch.Tensor) -> torch.Tensor:
+        """Exact Hilbert-space adjoint of _backward_x."""
+        out = torch.zeros_like(b)
+        w = b.shape[-1]
+        if w == 2:
+            out[..., :, 0] = -b[..., :, 1]
+            out[..., :, 1] = b[..., :, 1]
+        elif w > 2:
+            out[..., :, 0] = -b[..., :, 1]
+            out[..., :, 1:-1] = b[..., :, 1:-1] - b[..., :, 2:]
+            out[..., :, -1] = b[..., :, -1]
+        return out
+
+    def sym_gradient(self, w: torch.Tensor) -> torch.Tensor:
+        """Symmetrised backward gradient E(w) of shape (B, C, 3, H, W)."""
+        wy, wx = w[:, :, 0], w[:, :, 1]
+        eyy = self._backward_y(wy)
+        exx = self._backward_x(wx)
+        eyx = (self._backward_x(wy) + self._backward_y(wx)) * (0.5 ** 0.5)
+        return torch.stack((eyy, exx, eyx), dim=2)
+
+    def sym_adjoint(self, q: torch.Tensor) -> torch.Tensor:
+        """Exact Hilbert-space adjoint E^*(q) satisfying <E w, q> = <w, E^* q>."""
+        qyy, qxx, qyx = q[:, :, 0], q[:, :, 1], q[:, :, 2]
+        s = 0.5 ** 0.5
+        wy = self._backward_y_adj(qyy) + s * self._backward_x_adj(qyx)
+        wx = self._backward_x_adj(qxx) + s * self._backward_y_adj(qyx)
+        return torch.stack((wy, wx), dim=2)
+
+    def prox_dual_p(self, p: torch.Tensor) -> torch.Tensor:
+        return self.tv_op.prox_dual(p, alpha=self.alpha1)
+
+    def prox_dual_q(self, q: torch.Tensor) -> torch.Tensor:
+        norm = torch.sqrt(torch.sum(q ** 2, dim=2, keepdim=True) + self.eps)
+        scale = torch.clamp(norm / self.alpha0, min=1.0)
+        return q / scale
+
+    def tgv_value(self, u: torch.Tensor, w: torch.Tensor) -> float:
+        """Evaluate alpha1 * ||D u - w||_{2,1} + alpha0 * ||E w||_{F,1}."""
+        r1 = torch.linalg.vector_norm(self.tv_op.gradient(u) - w, ord=2, dim=2)
+        r2 = torch.linalg.vector_norm(self.sym_gradient(w), ord=2, dim=2)
+        return float((self.alpha1 * r1.sum() + self.alpha0 * r2.sum()).item())
+
+    @staticmethod
+    def norm_bound() -> float:
+        """Upper bound on ||A||^2 for A(u, w) = (D u - w, E w) (Bredies et al.: <= 11.37 < 12)."""
+        return 12.0
+
+    def verify_adjointness(
+        self,
+        shape: Tuple[int, ...] = (1, 1, 32, 32),
+        device: Union[str, torch.device] = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> float:
+        """Verify <E w, q> == <w, E^* q> numerically."""
+        b, c, h, wid = shape
+        w = torch.randn((b, c, 2, h, wid), device=device, dtype=dtype)
+        q = torch.randn((b, c, 3, h, wid), device=device, dtype=dtype)
+        lhs = (self.sym_gradient(w).double() * q.double()).sum().item()
+        rhs = (w.double() * self.sym_adjoint(q).double()).sum().item()
+        return abs(lhs - rhs) / max(abs(lhs), abs(rhs), 1e-12)

@@ -1,14 +1,15 @@
 r"""Generalised Deep Null Space Network (G-DNSN).
 
-For noise-free data f in R(K) and a selection operator S with K S(y) = y,
-the generalised estimator is
+For data f and a selection operator S (with K S(f) = f in the noiseless case,
+or Morozov regulariser R_delta in the noisy case), the estimator is
 
-    Lambda_theta(f) = S(f) + T_theta(f) - S(K T_theta(f)),
+    Lambda_theta(f) = S(f) + (I - K^\dagger K) T_theta(f),
 
-which satisfies K Lambda_theta(f) = f for every network T_theta: the term
-T_theta(f) - S(K T_theta(f)) is the null-space component of the hallucination
-relative to the prior J of S. With S = K^\dagger this reduces to the classical
-DNSN  K^\dagger f + (I - K^\dagger K) T_theta(f).
+which satisfies K Lambda_theta(f) = K S(f) = f for every network T_theta:
+the orthogonal projection (I - K^\dagger K) T_theta(f) extracts the exact
+null-space component of the hallucination without non-linear error
+amplification or a second variational solve. With S = K^\dagger this reduces
+to the classical DNSN  K^\dagger f + (I - K^\dagger K) T_theta(f).
 
 The hallucination network acts on the selected image,
 T_theta(f) := U_theta(S(f)), so a U-Net sees an image at the target resolution.
@@ -17,30 +18,32 @@ It is trained on the residual target u - S(K u) (residual learning strategy).
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Optional, Union
 import torch
 import torch.nn as nn
 
-from deep_nullspace.physics import DownscalingPhysics
+from deep_nullspace.physics import DownscalingPhysics, InpaintingPhysics, MRIPhysics, SinglePixelPhysics
 from deep_nullspace.selection import SelectionOperator
 
 
 class GeneralisedDNSN(nn.Module):
-    """Generalised DNSN with an arbitrary (fixed, non-learned) selection operator.
+    """Generalised DNSN with an arbitrary (fixed, non-learned) selection operator,
+    exact orthogonal pseudoinverse null-space projection (I - K^dagger K),
+    and T_theta(f) = U_theta(S(f)).
 
     Attributes:
         physics: Forward operator K.
-        selector: Selection operator S (e.g. TotalVariationSelector). Both
-            selection calls are evaluated without gradient tracking.
+        selector: Selection operator S (e.g. TotalVariationSelector, TGVSelector).
+            Evaluated without gradient tracking.
         network: Hallucination network U_theta acting on S(f).
-        subtract_selection: If False, return S(f) + T_theta(f) without the second
-            selection, i.e. the matched direct-residual baseline that is not
-            data consistent.
+        subtract_selection: If False, return S(f) + T_theta(f) without the
+            null-space projection, i.e. the matched direct-residual baseline
+            that is not data consistent.
     """
 
     def __init__(
         self,
-        physics: DownscalingPhysics,
+        physics: Union[DownscalingPhysics, InpaintingPhysics, MRIPhysics, SinglePixelPhysics],
         selector: SelectionOperator,
         network: nn.Module,
         subtract_selection: bool = True,
@@ -61,8 +64,8 @@ class GeneralisedDNSN(nn.Module):
         return self.network(base)
 
     def null_space_component(self, t: torch.Tensor) -> torch.Tensor:
-        """Null-space component t - S(K t) of a hallucination t."""
-        return t - self.select(self.physics.A(t))
+        """Exact orthogonal null-space projection (I - K^dagger K) t."""
+        return t - self.physics.A_dagger(self.physics.A(t))
 
     @torch.no_grad()
     def residual_target(self, u: torch.Tensor) -> torch.Tensor:
@@ -74,10 +77,10 @@ class GeneralisedDNSN(nn.Module):
         f: torch.Tensor,
         base: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        """Evaluate Lambda_theta(f).
+        """Evaluate Lambda_theta(f) = S(f) + (I - K^dagger K) T_theta(f).
 
         Args:
-            f: Measurement batch of shape (B, C, H/s, W/s).
+            f: Measurement batch.
             base: Optional precomputed S(f) of shape (B, C, H, W), which skips
                 the first selection (e.g. cached during training).
 

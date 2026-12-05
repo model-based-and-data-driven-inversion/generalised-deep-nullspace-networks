@@ -82,10 +82,10 @@ def main():
     parser.add_argument("--selector-iters", type=int, default=20000,
                         help="Max PDHG iterations for computed selections and S(K T).")
     parser.add_argument("--tol", type=float, default=1e-5)
-    parser.add_argument("--wavelet", type=str, default="db2",
+    parser.add_argument("--wavelet", type=str, default="db8",
                         help="Orthogonal PyWavelets wavelet of the S_W row (e.g. haar, db2).")
-    parser.add_argument("--wavelet-levels", type=int, default=1,
-                        help="Frame levels (1 was best on the BSDS500 x4 validation split).")
+    parser.add_argument("--wavelet-levels", type=int, default=3,
+                        help="Frame levels (default: 3, matching DeepInv).")
     parser.add_argument("--figure-index", type=int, default=None,
                         help="Test image for the single-image figures (default: median gain "
                              "of the first model over its selection).")

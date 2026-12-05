@@ -11,9 +11,20 @@ import numpy as np
 
 
 def get_device() -> torch.device:
-    """Select best available computing device: CUDA, MPS (Apple Silicon), or CPU."""
+    """Select best available computing device: most-free CUDA GPU, MPS (Apple Silicon), or CPU."""
     if torch.cuda.is_available():
-        return torch.device("cuda")
+        count = torch.cuda.device_count()
+        if count > 1:
+            best_idx, best_free = 0, -1
+            for idx in range(count):
+                try:
+                    free_bytes, _ = torch.cuda.mem_get_info(idx)
+                except RuntimeError:
+                    continue
+                if free_bytes > best_free:
+                    best_idx, best_free = idx, free_bytes
+            return torch.device(f"cuda:{best_idx}")
+        return torch.device("cuda:0")
     elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
         return torch.device("mps")
     else:

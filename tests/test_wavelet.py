@@ -10,7 +10,7 @@ from deep_nullspace.metrics import calculate_relative_residual
 def test_wavelet_frame_adjoint_and_parseval():
     torch.manual_seed(0)
     u = torch.randn(2, 3, 32, 24, dtype=torch.float64)
-    for wavelet in ("haar", "db2", "sym4"):
+    for wavelet in ("haar", "db2", "sym4", "db8"):
         op = WaveletOperator(levels=3, wavelet=wavelet)
         w = op.gradient(u)
         assert w.shape == (2, 3, 10, 32, 24), f"{wavelet}: unexpected shape {tuple(w.shape)}"
@@ -36,6 +36,26 @@ def test_wavelet_prox_dual():
     assert p[:, :, :-1].abs().max() <= 0.5, "Detail duals must lie in the l-inf ball"
     assert torch.count_nonzero(p[:, :, -1]) == 0, "Unpenalised approximation must have zero dual"
     assert op.norm_bound() == 1.0
+
+
+def test_wavelet_defaults_and_cache_metadata():
+    from deep_nullspace.data import compute_selection_pairs, selector_from_metadata
+    from deep_nullspace.selection import build_selector, selector_tag
+
+    physics = DownscalingPhysics(img_size=(1, 32, 32), factor=2, filter=None)
+    selectors = (WaveletSelector(physics), build_selector(physics, "wavelet"))
+    for selector in selectors:
+        assert isinstance(selector.tv_op, WaveletOperator)
+        assert selector.tv_op.wavelet == "db8" and selector.tv_op.levels == 3
+    assert WaveletOperator().wavelet == "db8"
+    assert selector_tag("wavelet") == "_db8L3"
+    metadata = {"selector": "wavelet", "wavelet": "db8", "wavelet_levels": 3}
+    selector = selector_from_metadata(physics, metadata, max_iters=100)
+    pairs = compute_selection_pairs(torch.rand(2, 1, 32, 32), physics, selector, verbose=False)
+    assert pairs["rel_residual"].max() < 1e-6
+    assert torch.equal(selector(pairs["f"]), pairs["selection"])
+    legacy = selector_from_metadata(physics, {"selector": "wavelet"})
+    assert legacy.tv_op.wavelet == "db2" and legacy.tv_op.levels == 1
 
 
 def test_wavelet_selection_feasibility_and_optimality():

@@ -40,6 +40,8 @@ htmlcov/
 .DS_Store
 
 # Cached training data and outputs
+/data/AFHQ-Cat-128x128/
+/data/AFHQ-128x128/
 data_cache/
 checkpoints/
 runs/
