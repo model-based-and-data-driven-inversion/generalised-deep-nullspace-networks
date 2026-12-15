@@ -9,7 +9,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPLv3"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python 3.10+"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/PyTorch-2.2%2B-EE4C2C.svg" alt="PyTorch 2.2+"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C.svg" alt="PyTorch 2.0+"></a>
   <a href=".github/workflows/ci.yml"><img src="https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="CITATION.cff"><img src="https://img.shields.io/badge/Citation-CITATION.cff-success.svg" alt="Citation"></a>
 </p>
@@ -112,7 +112,7 @@ Quantitative test-set comparison across $N_{\text{test}} = 100$ held-out images 
 
 ## Installation
 
-Python 3.10+ and PyTorch 2.2+ are required. Install the editable package (which exposes CLI dependencies and automatic Hugging Face / IXI data utilities):
+Python 3.10+ and PyTorch 2.0+ are required. Install the editable package (which exposes CLI dependencies and automatic Hugging Face / IXI data utilities):
 
 ```bash
 git clone https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks.git
@@ -125,7 +125,7 @@ pip install -e .
 pip install -e ".[notebooks,dev]"
 ```
 
-Alternatively, with [`uv`](https://docs.astral.sh/uv/) (which resolves the PyTorch CUDA 12.6 index configured in [pyproject.toml](pyproject.toml)):
+Alternatively, with [`uv`](https://docs.astral.sh/uv/):
 
 ```bash
 uv sync --extra notebooks --extra dev
@@ -165,6 +165,8 @@ python scripts/reproduce_figures.py --smoke --output-dir outputs/smoke_figures
 python tests/run_all_tests.py
 ```
 
+> **Note on Additional Inverse Problems & Test Images:** Alongside the paper's SPI and MRI experiments, `examples/` and `scripts/` also retain companion notebooks and CLI scripts for image downscaling and inpainting using the same variational selection-operator framework. The bundled images ([data/bsds_106047.jpg](data/bsds_106047.jpg), [data/bsds_250087.jpg](data/bsds_250087.jpg)) originate from the Berkeley Segmentation Dataset (BSDS500) and are included solely for automated unit tests and smoke checks.
+
 ---
 
 ## Licence & Commercial Use
@@ -172,7 +174,7 @@ python tests/run_all_tests.py
 This software is released under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**; see [LICENSE](LICENSE) for the full licence text.
 
 - **Academic and Research Use:** You are free to study, use, modify, and redistribute this software and derivative works under the terms of GNU GPLv3, subject to clear attribution and citing the paper ([CITATION.cff](CITATION.cff)).
-- **Commercial / Closed-Source Licensing:** Incorporating this software (or derivative works) into proprietary or closed-source commercial products without releasing source code under GPLv3 is **not** permitted under GPLv3. For commercial licensing enquiries, please contact **University College London (UCL)** / UCL Business via [sc.tudosie@ucl.ac.uk](mailto:sc.tudosie@ucl.ac.uk) (Department of Computer Science, University College London).
+- **Commercial / Closed-Source Licensing:** Incorporating this software (or derivative works) into proprietary or closed-source commercial products without releasing source code under GPLv3 is **not** permitted under GPLv3. For commercial licensing enquiries, please contact **University College London (UCL)** / UCL Business via [martin.benning@ucl.ac.uk](mailto:martin.benning@ucl.ac.uk) or [sc.tudosie@ucl.ac.uk](mailto:sc.tudosie@ucl.ac.uk) (Department of Computer Science, University College London).
 
 ---
 

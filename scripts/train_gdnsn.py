@@ -30,13 +30,6 @@ from deep_nullspace.data import SelectionPairDataset, selector_from_metadata
 from deep_nullspace.training import fit, LOSSES
 from deep_nullspace.utils import get_device
 
-# FIXME:
-# - Why default batch size so small? 
-# - Pay attention to formatting
-# - Try transposed convolutions in the UNet and smaller network
-# - Batch norms are not nice for scale homogeneity (double check)
-# - The default UNet starts from the selection itself, is this actually good?
-
 def main():
     parser = argparse.ArgumentParser(description="Residual training of the generalised DNSN.")
     parser.add_argument("--train-cache", type=str, required=True)
@@ -79,10 +72,6 @@ def main():
                                  filter=meta["filter"], device=device)
     selector = selector_from_metadata(physics, meta, max_iters=args.val_selector_iters,
                                       tol_step=args.val_selector_tol, method="auto")
-    # TODO: Consider exploring transposed convolution version, that's the biggest gain for the upscaling task. 
-    # TODO: Pay attention, try to fix artefacts if using transposed
-    # TODO: Consider decreasing the network size
-    # TODO: The formatting is a bit sloppy and unreadable, consider using "black" or "ruff" for formatting
     network = UNet(in_channels=meta["channels"], out_channels=meta["channels"],
                    base_channels=args.base_channels).to(device)
     model = GeneralisedDNSN(physics, selector, network)

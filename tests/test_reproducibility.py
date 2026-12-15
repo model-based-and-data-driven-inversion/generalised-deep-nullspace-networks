@@ -147,6 +147,12 @@ def test_repository_hygiene() -> None:
     assert "GNU GENERAL PUBLIC LICENSE" in lic_text and "Version 3" in lic_text
 
     forbidden_token = "uk" + "ip"
+    local_patterns = (
+        "/Us" + "ers/",
+        "/ho" + "me/",
+        "C:/Us" + "ers/",
+        "ctu" + "dosie",
+    )
     for rel in (
         "README.md",
         "CITATION.cff",
@@ -156,8 +162,19 @@ def test_repository_hygiene() -> None:
         ".github/workflows/ci.yml",
     ):
         text = (REPO_ROOT / rel).read_text(encoding="utf-8")
-        assert "/Users/" not in text, f"Hardcoded local user path in {rel}"
+        assert local_patterns[0] not in text, f"Hardcoded local user path in {rel}"
         assert not re.search(forbidden_token, text, flags=re.IGNORECASE), f"Unexpected token in {rel}"
+
+    for rel in (
+        "scripts/export_figures.py",
+        "scripts/prepare_selection_data.py",
+        "examples/train_single_pixel.ipynb",
+        "examples/train_mri.ipynb",
+        "examples/train_inpainting.ipynb",
+    ):
+        text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for pat in local_patterns:
+            assert pat not in text, f"Personal path/token {pat!r} found in {rel}"
 
 
 if __name__ == "__main__":

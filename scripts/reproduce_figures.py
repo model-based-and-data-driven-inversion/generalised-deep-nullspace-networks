@@ -304,7 +304,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--spi-dataset", type=str, default="afhq_cat", choices=("afhq_cat", "afhq"))
     parser.add_argument("--spi-sample-index", type=int, default=0)
     parser.add_argument("--mri-anatomy", type=str, default="brain")
-    parser.add_argument("--mri-file-name", type=str, default="ixi_T2_s16_sz128.pt")
+    parser.add_argument("--mri-file-name", type=str, default="ixi_t2_s128_spv16.pt")
     parser.add_argument("--mri-sample-index", type=int, default=0)
     parser.add_argument("--spi-crr-ckpt", type=Path, default=None)
     parser.add_argument("--spi-tv-ckpt", type=Path, default=None)

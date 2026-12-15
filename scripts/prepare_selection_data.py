@@ -10,7 +10,7 @@ the existing wavelet frame (db8, three levels), '_mp' for Moore-Penrose), plus r
 
 Example:
     python scripts/prepare_selection_data.py \
-        --root C:/Users/16257/Desktop/MScPjkt/generalized_dnsn/_data_cache/raw/BSR \
+        --root /path/to/BSR \
         --splits train val test --size 128 --factors 2 4
 
 AFHQ cats (first 5000 train, remaining 653 test):
