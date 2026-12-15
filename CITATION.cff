@@ -1,0 +1,59 @@
+cff-version: 1.2.0
+message: "If you use this software in your research, please cite it using the metadata from this file."
+title: "Generalised Deep Null Space Networks with Variational Selection Operators"
+type: software
+authors:
+  - given-names: "Zihan"
+    family-names: "Lin"
+    affiliation: "Department of Computer Science, University College London, London, UK"
+  - given-names: "Sebastian Cristian"
+    family-names: "Tudosie"
+    email: "sc.tudosie@ucl.ac.uk"
+    affiliation: "Department of Computer Science, University College London, London, UK"
+  - given-names: "Simon"
+    family-names: "Arridge"
+    affiliation: "Department of Computer Science, University College London, London, UK"
+  - given-names: "Željko"
+    family-names: "Kereta"
+    affiliation: "Department of Computer Science, University College London, London, UK"
+  - given-names: "Martin"
+    family-names: "Benning"
+    affiliation: "Department of Computer Science, University College London, London, UK"
+license: "GPL-3.0-or-later"
+repository-code: "https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks"
+keywords:
+  - inverse problems
+  - deep null space networks
+  - variational regularisation
+  - selection operators
+  - single-pixel imaging
+  - magnetic resonance imaging
+preferred-citation:
+  type: conference-paper
+  title: "Generalised Deep Null Space Networks with Variational Selection Operators"
+  authors:
+    - given-names: "Zihan"
+      family-names: "Lin"
+      affiliation: "Department of Computer Science, University College London, London, UK"
+    - given-names: "Sebastian Cristian"
+      family-names: "Tudosie"
+      email: "sc.tudosie@ucl.ac.uk"
+      affiliation: "Department of Computer Science, University College London, London, UK"
+    - given-names: "Simon"
+      family-names: "Arridge"
+      affiliation: "Department of Computer Science, University College London, London, UK"
+    - given-names: "Željko"
+      family-names: "Kereta"
+      affiliation: "Department of Computer Science, University College London, London, UK"
+    - given-names: "Martin"
+      family-names: "Benning"
+      affiliation: "Department of Computer Science, University College London, London, UK"
+  collection-title: "Proceedings of the First UK Conference on Inverse Problems"
+  editors:
+    - given-names: "D."
+      family-names: "Lesnic"
+    - given-names: "N."
+      family-names: "Kinash"
+  publisher:
+    name: "Leeds University Press"
+  year: 2027

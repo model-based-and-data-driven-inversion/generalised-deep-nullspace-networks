@@ -61,6 +61,13 @@ from tests.test_mri import (
     test_mri_cache_roundtrip,
     test_morozov_discrepancy_and_joint_training,
 )
+from tests.test_reproducibility import (
+    test_spi_gaussian_projection_and_consistency,
+    test_mri_radial_shift_data_consistency,
+    test_l1_ssim_loss_1ch_and_2ch,
+    test_headless_plotting_signatures_and_lazy_tensorboard,
+    test_repository_hygiene,
+)
 
 
 class TestDeepNullspace(unittest.TestCase):
@@ -171,6 +178,21 @@ class TestDeepNullspace(unittest.TestCase):
 
     def test_wavelet_selection(self):
         test_wavelet_selection_feasibility_and_optimality()
+
+    def test_repro_spi_gaussian_projection(self):
+        test_spi_gaussian_projection_and_consistency()
+
+    def test_repro_mri_radial_shift(self):
+        test_mri_radial_shift_data_consistency()
+
+    def test_repro_l1_ssim_1ch_2ch(self):
+        test_l1_ssim_loss_1ch_and_2ch()
+
+    def test_repro_headless_and_lazy_tb(self):
+        test_headless_plotting_signatures_and_lazy_tensorboard()
+
+    def test_repro_repository_hygiene(self):
+        test_repository_hygiene()
 
 
 if __name__ == "__main__":

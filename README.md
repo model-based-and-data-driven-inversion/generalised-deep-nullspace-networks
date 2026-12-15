@@ -1,334 +1,199 @@
-# Deep Null Space: Variational Selection Operators for Inverse Problems
+# Generalised Deep Null Space Networks with Variational Selection Operators
 
-Implementation of **Generalised Selection Operators** for linear inverse problems in PyTorch using the **Deep Inverse (`deepinv`)** toolbox.
+<p align="center">
+  <strong>Zihan Lin<sup>*</sup></strong>, <strong>Sebastian Cristian Tudosie<sup>*</sup></strong>, <strong>Simon Arridge</strong>, <strong>Željko Kereta</strong>, and <strong>Martin Benning</strong><br>
+  <em>Department of Computer Science, University College London, London, UK</em><br>
+  <sup>*</sup>Equal contribution &middot; <em>Proceedings of the First UK Conference on Inverse Problems</em> (Leeds University Press, 2027)
+</p>
 
----
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPLv3"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB.svg" alt="Python 3.10+"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/PyTorch-2.2%2B-EE4C2C.svg" alt="PyTorch 2.2+"></a>
+  <a href=".github/workflows/ci.yml"><img src="https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="CITATION.cff"><img src="https://img.shields.io/badge/Citation-CITATION.cff-success.svg" alt="Citation"></a>
+</p>
 
-## 1. Mathematical Background
+> **Variational selection operators resolve zero-shot forward-operator shift in Deep Null-Space Networks while preserving exact data consistency $K \hat{u}_\theta(f) = f$.**  
+> Standard Deep Null-Space Networks rely on the Moore–Penrose pseudoinverse $u^0 = K^\dagger f$ and fail catastrophically when the forward operator $K$ changes at test time (for example, switching from scrambled Hadamard to Gaussian sensing in single-pixel imaging, or from 1D Cartesian to radial spokes sampling in MRI). Replacing $K^\dagger$ with a variational **selection operator** $S(f) \in \arg\min_{K u = f} J(u)$ yields informative, measurement-consistent initial estimates $u^0 = S(f)$ that transfer **zero-shot** across unseen measurement operators without retraining.
 
-### The Inverse Problem and Feasible Sets
-Consider recovering an unknown image $u \in \mathcal{X}$ from linear measurements $f \in \mathcal{Y}$:
-$$K u = f$$
-where $K: \mathcal{X} \to \mathcal{Y}$ is a bounded linear forward operator with a non-trivial null space $\mathcal{N}(K) = \{ v \in \mathcal{X} : K v = 0 \}$.
-
-Because $K$ is non-injective (e.g. in image downscaling / subsampling), the measurement equation does not determine a unique image. Instead, all data-consistent solutions define the **affine feasible set**:
-$$\mathcal{F}(f) = \{ u \in \mathcal{X} \mid K u = f \} = u_0 + \mathcal{N}(K)$$
-for any particular feasible representative $u_0 \in \mathcal{F}(f)$.
-
----
-
-### Selection Operators
-A **selection operator** $S: \mathcal{R}(K) \to \mathcal{X}$ chooses a single representative from $\mathcal{F}(f)$ according to an energy functional $J: \mathcal{X} \to \mathbb{R} \cup \{+\infty\}$:
-$$S_J(f) := \operatorname*{argmin}_{u \in \mathcal{X}} \{ J(u) \mid K u = f \}$$
-
-Every such selector satisfies the fundamental right-inverse / data-consistency property:
-$$K S_J(f) = f \quad \forall f \in \mathcal{R}(K)$$
-
-Different choices of $J(u)$ correspond to fundamentally different inductive biases within the **exact same** affine subspace $\mathcal{F}(f)$:
-
-1. **Moore–Penrose Inverse ($L^2$-norm)**:
-   $$J(u) = \frac{1}{2}\|u\|_2^2 \implies S_{MP}(f) = K^\dagger f = K^*(K K^*)^{-1} f$$
-   For decimation / subsampling ($K K^* = I$), this is exact **zero-filling** on the unobserved grid points. It achieves the minimal Euclidean norm among all feasible candidates, but exhibits massive total variation due to artificial high-frequency discontinuities.
-
-2. **Total Variation (TV) Selection**:
-   $$J(u) = \mathrm{TV}(u) = \|D u\|_{2,1} \implies S_{TV}(f) = \operatorname*{argmin}_u \{ \mathrm{TV}(u) \mid K u = f \}$$
-   where $D$ is the finite-forward difference gradient with homogeneous Neumann boundary conditions. The TV selector removes staircase spikes and recovers a smooth, edge-preserving, prior-informed base.
-
-3. **Projected Heuristic Completion (e.g. Bicubic)**:
-   $$u_{\mathrm{other}} = \Pi_{\mathcal{F}(f)}(u_{\mathrm{bicubic}}) = u_{\mathrm{bicubic}} - K^\dagger(K u_{\mathrm{bicubic}} - f)$$
-   Bicubic interpolation followed by range projection onto the affine space $\mathcal{F}(f)$, demonstrating that smooth heuristic interpolations also live in $\mathcal{F}(f)$.
+<p align="center">
+  <img src="assets/fig1_spi_intro_overview.png" alt="Overview of Generalised Deep Null-Space Networks for 90% single-pixel imaging comparing CRR, TV, and MP selection operators" width="95%">
+</p>
+<p align="center">
+  <em>Figure 1: Replacing Moore–Penrose $K^\dagger$ with a variational selection operator (TV or Convex Ridge Regulariser) produces data-consistent estimates $u^0 = S(f)$ paired with learned null-space refinement $(I - K^\dagger K) U_\theta(u^0)$ under 90% single-pixel compression.</em>
+</p>
 
 ---
 
-## 2. Numerical Optimisation: Primal-Dual Hybrid Gradient (PDHG)
+## Method at a Glance
 
-### 2.1 Projected PDHG (Dual-Extrapolated)
-When the orthogonal projection onto $\mathcal{F}(f)$ is available in closed form (such as for downscaling by decimation where $K K^* = I$), we solve:
-$$\min_u \mathrm{TV}(u) + \iota_{\{Ku = f\}}(u)$$
+Given a noiseless linear forward problem $f = K u^\dagger$, a single-valued **Generalised Deep Null-Space Network (G-DNSN)** (`GeneralisedDNSN` in [gdnsn.py](src/deep_nullspace/gdnsn.py)) takes the form
 
-The iterations are:
-$$\begin{aligned}
-z^{k+1} &= \Pi_{B_\alpha}\left(z^k + \sigma D \bar{u}^k\right) \\
-\bar{z}^{k+1} &= 2 z^{k+1} - z^k \\
-v^{k+1} &= u^k - \tau D^* \bar{z}^{k+1} \\
-u^{k+1} &= \Pi_{\mathcal{F}(f)}(v^{k+1}) = v^{k+1} - K^\dagger(K v^{k+1} - f)
-\end{aligned}$$
-where $\Pi_{B_\alpha}(z) = \frac{\alpha z}{\max(\alpha, \|z\|_2)}$ is the radial projection onto the TV dual ball.
+$$\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0), \qquad u^0 = S(f),$$
 
-**Step sizes**: $\tau = \sigma = \frac{c}{\sqrt{8}}$ with safety factor $c \in (0, 1)$ ensures $\tau \sigma \|D\|^2 < 1$.
-**Property**: Exact data consistency $K u^{k+1} = f$ holds at **every single iteration**.
+where $S : \mathcal{Y} \to \mathcal{X}$ is a variational **selection operator** satisfying $K S(f) = f$ and $(I - K^\dagger K)$ orthogonally projects the residual neural network output onto the null space $\mathcal{N}(K)$. Consequently:
 
-### 2.2 Saddle-Point PDHG
-For general operators where $K^\dagger$ is not directly available, we dualise both the measurement constraint and the TV term:
-$$\min_u \max_{p, z} \langle K u - f, p \rangle + \langle D u, z \rangle - \iota_{B_\alpha}(z)$$
-with step sizes $\tau = \sigma = \frac{c}{\sqrt{\|K\|^2 + 8}}$.
+- **Exact data consistency by construction:** $K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K)U_\theta(u^0) = f$ holds automatically for arbitrary network weights $\theta$ and arbitrary forward operators $K$.
+- **Choice of selection operator $S$:** This repository implements **Moore–Penrose** ($S_{\mathrm{MP}} = K^\dagger$), **Total Variation** ($S_{\mathrm{TV}}$ via projected dual-extrapolated PDHG), and **Convex Ridge Regulariser** ($S_{\mathrm{CRR}}$ via restarted projected FISTA).
+- **Training objective:** Networks are trained offline over pre-computed $(u_j^\dagger, f_j, S(f_j))$ triples using the $\ell_1\text{--}\mathrm{SSIM}$ loss ($\alpha = 0.8$):
+
+$$\min_\theta \frac{1}{N_{\text{train}}} \sum_{j=1}^{N_{\text{train}}} \left[ \alpha \| \hat{u}_\theta(f_j) - u_j^\dagger \|_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j), u_j^\dagger\bigr)\right) \right].$$
+
+Full mathematical algorithms, solver settings, and Section 4.1 hyperparameters are documented in [docs/algorithms.md](docs/algorithms.md).
 
 ---
 
-## 3. Project Structure
+## Benchmarks & Visual Gallery (Table 1, Figures 2–4)
 
+Quantitative test-set comparison across $N_{\text{test}} = 100$ held-out images for 90% Single-Pixel Imaging (AFHQ-Cat) and $4\times$ Single-Coil Brain MRI (IXI T2), evaluated both in-distribution and under **zero-shot forward-operator shift** without retraining:
+
+| Experiment | Forward Operator | Selection Operator | Selection $u^0$ (PSNR / SSIM) | G-DNSN $\hat{u}_\theta(f)$ (PSNR / SSIM) |
+| :--- | :--- | :--- | :---: | :---: |
+| **SPI (90%)** | Scrambled Hadamard *(no shift)* | **CRR** | `25.51 ± 2.48` / `0.701 ± 0.081` | **`26.08 ± 2.63` / `0.733 ± 0.078`** |
+| **SPI (90%)** | Scrambled Hadamard *(no shift)* | **TV** | `24.43 ± 2.41` / `0.643 ± 0.092` | `25.45 ± 2.59` / `0.702 ± 0.081` |
+| **SPI (90%)** | Scrambled Hadamard *(no shift)* | **MP** | `14.06 ± 2.08` / `0.182 ± 0.054` | `23.28 ± 2.05` / `0.591 ± 0.072` |
+| **SPI (90%)** | Gaussian matrix *(operator shift)* | **CRR** | `25.06 ± 2.39` / `0.682 ± 0.078` | `25.12 ± 2.54` / **`0.705 ± 0.075`** |
+| **SPI (90%)** | Gaussian matrix *(operator shift)* | **TV** | `24.43 ± 2.40` / `0.643 ± 0.092` | **`25.38 ± 2.55`** / `0.701 ± 0.081` |
+| **SPI (90%)** | Gaussian matrix *(operator shift)* | **MP** | `7.07 ± 1.67` / `0.041 ± 0.019` | `15.69 ± 1.27` / `0.230 ± 0.038` |
+| **MRI ($4\times$)** | 1D Cartesian *(no shift)* | **CRR** | `27.48 ± 1.37` / `0.835 ± 0.029` | **`32.15 ± 1.67` / `0.944 ± 0.015`** |
+| **MRI ($4\times$)** | 1D Cartesian *(no shift)* | **TV** | `26.71 ± 1.43` / `0.792 ± 0.032` | `31.31 ± 1.67` / `0.930 ± 0.017` |
+| **MRI ($4\times$)** | 1D Cartesian *(no shift)* | **MP** | `22.05 ± 1.00` / `0.527 ± 0.040` | `30.31 ± 1.53` / `0.908 ± 0.022` |
+| **MRI ($4\times$)** | Radial spokes *(operator shift)* | **CRR** | `30.87 ± 1.71` / `0.885 ± 0.035` | **`31.61 ± 1.66` / `0.869 ± 0.029`** |
+| **MRI ($4\times$)** | Radial spokes *(operator shift)* | **TV** | `29.28 ± 1.76` / `0.810 ± 0.055` | `30.29 ± 1.71` / `0.846 ± 0.041` |
+| **MRI ($4\times$)** | Radial spokes *(operator shift)* | **MP** | `24.03 ± 0.98` / `0.431 ± 0.033` | `25.80 ± 0.99` / `0.521 ± 0.025` |
+
+### Zero-Shot Operator-Shift Visualisations
+
+<p align="center">
+  <img src="assets/fig3_spi90_gaussian_shift.png" alt="Figure 3: 90% SPI zero-shot operator shift to Gaussian sensing matrix comparing CRR, TV, and MP" width="95%">
+</p>
+<p align="center">
+  <em>Figure 3 (SPI Operator Shift): Models trained solely on 90% scrambled Hadamard measurements evaluated zero-shot on an unseen Gaussian sensing matrix (seed 1). CRR and TV retain coherent structure, whereas MP collapses under the mismatched pseudoinverse.</em>
+</p>
+
+<p align="center">
+  <img src="assets/fig4_mri_brain_x4_radial_shift.png" alt="Figure 4: 4x Brain MRI zero-shot operator shift to radial spokes k-space sampling comparing CRR, TV, and MP" width="95%">
+</p>
+<p align="center">
+  <em>Figure 4 (MRI Operator Shift): Models trained solely on 1D vertical Cartesian $4\times$ k-space masks evaluated zero-shot on unseen radial spokes masks.</em>
+</p>
+
+<details>
+<summary><strong>Expand Figure 2: In-Distribution 90% Scrambled Hadamard SPI Comparison</strong></summary>
+
+<p align="center">
+  <img src="assets/fig2_spi90_scrambled_hadamard.png" alt="Figure 2: 90% Scrambled Hadamard SPI comparison for CRR, TV, and MP" width="95%">
+</p>
+<p align="center">
+  <em>Figure 2 (SPI In-Distribution): Held-out AFHQ-Cat test evaluation under the 90% scrambled Hadamard training operator (seed 0).</em>
+</p>
+
+</details>
+
+---
+
+## Paper-to-Code Map
+
+| Paper Element | Description | Code / Documentation Location |
+| :--- | :--- | :--- |
+| **Definitions 1–2 & Eq. (3)** | Variational selection operators $S_{\mathrm{MP}}, S_{\mathrm{TV}}, S_{\mathrm{CRR}}$ | [`SelectionOperator`, `MoorePenroseSelector`, `TotalVariationSelector`, `CRRSelector`](src/deep_nullspace/selection.py) |
+| **Definition 3 & Eq. (4)–(5)** | Generalised Deep Null-Space Network $\hat{u}_\theta(f) = u^0 + (I - K^\dagger K) U_\theta(u^0)$ | [`GeneralisedDNSN`](src/deep_nullspace/gdnsn.py) |
+| **Eq. (6)** | $\ell_1\text{--}\mathrm{SSIM}$ training loss ($\alpha = 0.8$) | [`residual_loss`](src/deep_nullspace/training.py) |
+| **Algorithm 1 (PDHG)** | Dual-extrapolated projected PDHG for $S_{\mathrm{TV}}$ | [`solve_tv_selection_projected`](src/deep_nullspace/solvers.py) |
+| **Algorithm 2 (CRR-FISTA)** | Restarted projected FISTA with pre-trained `RidgeRegularizer` | [`CRRSelector`](src/deep_nullspace/selection.py), [`RidgeRegularizer`](src/deep_nullspace/crr.py) |
+| **Algorithm 3 & Section 4.1** | Offline caching, U-Net (`UNet` + `HaarDWT` + `SpectralSpatialBlock`), hyperparameters | [`networks.py`](src/deep_nullspace/networks.py), [docs/algorithms.md](docs/algorithms.md) |
+| **SPI Forward Operators** | Scrambled/unscrambled Hadamard and Gaussian CS matrices ($K$) | [`SinglePixelPhysics`](src/deep_nullspace/physics.py), [spi.py](src/deep_nullspace/spi.py) |
+| **MRI Forward Operators** | Single-coil 1D Cartesian & OOD k-space masks (`radial`, `spiral`, `random_2d`) | [`MRIPhysics`](src/deep_nullspace/physics.py), [`make_mri_ood_mask`](src/deep_nullspace/mri.py) |
+| **Training Notebooks** | Full training and evaluation workflows for SPI and MRI | [train_single_pixel.ipynb](examples/train_single_pixel.ipynb), [train_mri.ipynb](examples/train_mri.ipynb) |
+| **Table 1 & Figures 1–4** | Headless evaluation & PDF/PNG reproduction scripts | [`reproduce_table1.py`](scripts/reproduce_table1.py), [`reproduce_figures.py`](scripts/reproduce_figures.py) |
+
+---
+
+## Installation
+
+Python 3.10+ and PyTorch 2.2+ are required. Install the editable package (which exposes CLI dependencies and automatic Hugging Face / IXI data utilities):
+
+```bash
+git clone https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks.git
+cd generalised-deep-nullspace-networks
+
+# Core package (training, evaluation, reproduction scripts, and CRR/IXI/AFHQ support)
+pip install -e .
+
+# Optional: include Jupyter, ipywidgets, TensorBoard, and pytest
+pip install -e ".[notebooks,dev]"
 ```
-deep_nullspace/
-├── AGENTS.md                 # Workspace instructions & boundaries
-├── pyproject.toml            # Package configuration
-├── .gitignore                # Git ignore rules
-├── data/                     # Sample evaluation images (BSDS500)
-├── figures/                  # Generated publication illustrations
-│   ├── figure_1_1_downscaling_feasible_set.png
-│   └── figure_1_1_downscaling_feasible_set.pdf
-├── src/deep_nullspace/
-│   ├── __init__.py           # Package exports
-│   ├── operators.py          # TVOperator (gradient, adjoint divergence, prox)
-│   ├── physics.py            # DownscalingPhysics wrapping deepinv.physics.Downsampling
-│   ├── solvers.py            # Projected & Saddle PDHG algorithms
-│   ├── selection.py          # S_MP, S_TV, and ProjectedInterpolation selectors
-│   ├── metrics.py            # PSNR, SSIM, NMSE, TV norm, relative residual
-│   ├── utils.py              # Preprocessing, device setup, tensor conversions
-│   └── visualization.py      # Publication-quality Figure 1.1 illustration
-├── examples/
-│   └── run_downscaling_selection.py  # End-to-end execution script
-└── tests/
-    ├── run_all_tests.py      # Test runner
-    ├── test_operators.py     # Gradient/divergence adjointness (<Du, z> == <u, D*z>)
-    ├── test_physics.py       # K and K* adjointness, pseudoinverse consistency
-    └── test_selection.py     # Optimality and feasibility checks
+
+Alternatively, with [`uv`](https://docs.astral.sh/uv/) (which resolves the PyTorch CUDA 12.6 index configured in [pyproject.toml](pyproject.toml)):
+
+```bash
+uv sync --extra notebooks --extra dev
 ```
 
 ---
 
-## 4. Installation & Environment
+## Quickstart & Reproduction
 
-The dedicated virtual environment is configured within `deep_nullspace/.venv`:
+### 1. Instant CPU Smoke Check (No External Datasets Required)
 
-```bash
-cd /Users/martinbenning/Documents/Repositories/Research/deep_nullspace
-# Activate environment
-source .venv/bin/activate
-# Install editable package
-pip install -e . --no-build-isolation --no-deps
-```
-
-On the Linux GTX 1080 Ti workstation, use uv from the repository root:
+Verify the full mathematical pipeline—exact data consistency ($\|K\hat{u}_\theta(f) - f\|_2 / \|f\|_2 < 10^{-5}$), operator shifts, and headless figure export—on bundled test imagery ([data/bsds_250087.jpg](data/bsds_250087.jpg)):
 
 ```bash
-uv sync --locked --extra notebooks
-uv run --locked --extra notebooks python scripts/prepare_selection_data.py --help
+python scripts/reproduce_table1.py --smoke --output-dir outputs/smoke_table1
+python scripts/reproduce_figures.py --smoke --output-dir outputs/smoke_figures
 ```
 
-The uv configuration pins Linux x86_64 to PyTorch 2.8.0 and torchvision 0.23.0
-from the CUDA 12.6 index. Keep `uv.lock` alongside `pyproject.toml` so later
-runs retain the tested CUDA environment. Other platforms keep their existing
-dependency requirements. Include `--extra notebooks` when running notebook
-tools through uv so their optional dependencies remain installed.
+### 2. Full Paper Training & Evaluation
 
----
+1. **Datasets:**
+   - **AFHQ-Cat (SPI):** Downloaded and prepared automatically via `spi.py` using Hugging Face `datasets` (`huggan/AFHQv2`, cropped/resized to $128 \times 128$ greyscale).
+   - **IXI Brain MRI:** Downloaded automatically on first run by `prepare_ixi_mri_dataset` (CC BY-SA 3.0) into `~/.cache/deep_nullspace/ixi`.
+   - **FastMRI (optional):** Using FastMRI requires agreeing to the [NYU fastMRI Data Use Agreement](https://fastmri.med.nyu.edu/).
+   - **CRR weights:** Pre-trained `RidgeRegularizer` weights are downloaded automatically and cached under `~/.cache/deep_nullspace/crr/`.
+2. **Train Models:** Run [examples/train_single_pixel.ipynb](examples/train_single_pixel.ipynb) (`afhq_cat`, `N_test=100`, CRR/TV/MP) and [examples/train_mri.ipynb](examples/train_mri.ipynb) (`ixi`, `N_test=100`, CRR/TV/MP). Checkpoints and cached `(u, f, S(f))` splits are written to `runs/` and `data_cache/`.
+3. **Reproduce Table 1 and Figures 1–4:**
+   ```bash
+   python scripts/reproduce_table1.py --output-dir outputs/table1
+   python scripts/reproduce_figures.py --output-dir outputs/figures
+   ```
+   Pass `--spi-{crr,tv,mp}-ckpt` and `--mri-{crr,tv,mp}-ckpt` to override auto-discovery of the latest checkpoints in `runs/`.
 
-### AFHQ cat images
-
-Download [AFHQ-Cat-128x128](https://huggingface.co/datasets/luethan2025/AFHQ-Cat-128x128)
-from the repository root after installing the dependencies in `pyproject.toml`:
-
-```bash
-python scripts/download_afhq_cat.py
-```
-
-This saves 5,653 RGB PNGs to `data/AFHQ-Cat-128x128/train/`, with
-`metadata.json` recording the pinned Hugging Face revision. The source Arrow
-file is cached in the dataset's `.cache/` directory. Reruns reuse valid images
-and repair incomplete exports. The downloaded directory is ignored by Git.
-Use `--root /path/to/data` to choose another parent directory.
-
-The Python API returns ordered paths for the existing preprocessing utilities:
-
-```python
-from deep_nullspace.data import download_afhq_cat, load_centre_crops
-
-paths = download_afhq_cat()
-u = load_centre_crops(paths[:32], size=128)
-```
-
-Prepare TV selections with factor 4 using the first 5,000 images for training
-and the remaining 653 for testing (source row order, no shuffling):
-
-```bash
-python scripts/prepare_selection_data.py --dataset afhq_cat \
-    --root data/AFHQ-Cat-128x128 --factors 4 --selector tv --max-iters 500 --tol 1e-4
-```
-
-This writes `data_cache/afhq_cat_train_s128_x4_tv.pt`,
-`data_cache/afhq_cat_test_s128_x4_tv.pt`, and `data_cache/afhq_cat_splits.json`.
-The manifest records the disjoint split membership; the downloaded originals
-remain in their upstream `train/` folder. Use `--device cpu` to force CPU
-preparation, or `--limit 2 --out /tmp/afhq_smoke` for a small trial run.
-
-Generate matching pseudoinverse (Moore–Penrose) caches with:
-
-```bash
-python scripts/prepare_selection_data.py --dataset afhq_cat \
-    --root data/AFHQ-Cat-128x128 --factors 4 --selector mp
-```
-
-These use the same split and are saved as `afhq_cat_train_s128_x4_mp.pt` and
-`afhq_cat_test_s128_x4_mp.pt` in `data_cache/`. For pure decimation, the
-pseudoinverse fills unobserved pixels with zero; it needs no iterative solver.
-The preparation script now uses `_tv` for TV cache filenames; older untagged
-TV caches can be renamed to match this convention.
-
-Generate grayscale wavelet selections at factors 2 and 4 using the existing
-undecimated frame, with DeepInv's wavelet family and level defaults (`db8`,
-three levels):
-
-```bash
-python scripts/prepare_selection_data.py --dataset afhq_cat \
-    --root data/AFHQ-Cat-128x128 --grayscale --factors 2 4 --selector wavelet \
-    --out data_cache/afhq_cat_grayscale
-```
-
-This writes `afhq_cat_<train|test>_s128_x<2|4>_db8L3.pt` in the output directory,
-using the same 5,000/653 split. The existing constrained PDHG solver uses 500
-iterations and tolerance `1e-4` by default. Only the wavelet family and number
-of levels match DeepInv: the existing transform retains its undecimated frame,
-periodic boundaries and detail l1 penalty. Use `--wavelet` and
-`--wavelet-levels` to override the defaults. Cache metadata records the wavelet
-settings; older caches with explicit `db2`/one-level metadata still restore
-that configuration.
-
-Train with live TensorBoard logging in
-[`examples/train_afhq_cat.ipynb`](examples/train_afhq_cat.ipynb), using the
-repository's `.venv` kernel. Install notebook support with
-`uv sync --locked --extra notebooks`.
-Choose `SELECTOR = "mp"`, `"tv"`, or `"wavelet"` in the notebook configuration and
-set `FACTOR = 2` or `FACTOR = 4`, then rerun from the top. Cache paths, inference selection, figure labels, and run
-directory names follow this setting, keeping the three experiments separate.
-Wavelet training defaults to `WAVELET = "db8"`, `WAVELET_LEVELS = 3` and uses
-the existing undecimated `*_db8L3.pt` caches.
-The notebook trains and tests in grayscale using one-channel caches in
-`data_cache/afhq_cat_grayscale/`, preparing them automatically if missing.
-TV selections are recomputed from grayscale images. Its TensorBoard figures
-and final TV/MP/wavelet comparison also use grayscale; comparison checkpoints must
-come from grayscale runs at the selected factor (`afhq_cat_<selector>_gray_x<factor>_*`).
-The final three-row comparison leaves missing checkpoints or caches blank. It loads
-the latest checkpoint for each option, or the explicit `TV_CHECKPOINT`,
-`MP_CHECKPOINT`, and `WAVELET_CHECKPOINT` paths, and shares one error colour scale.
-The notebook logs batch training loss, test PSNR/SSIM before training and after
-each epoch, and a comparison of the first three test images (ground truth,
-measurement, cached selection, G-DNSN reconstruction). Runs and checkpoints
-are saved under `runs/`.
-
-### MRI reconstruction
-
-[`examples/train_mri.ipynb`](examples/train_mri.ipynb) follows the cat training
-workflow for single-coil accelerated MRI, without modifying the cat notebook.
-`MRIPhysics` in `physics.py` wraps `deepinv.physics.MRI`: a centred orthonormal
-FFT followed by a fixed binary Cartesian sampling mask. It exposes the same
-forward, adjoint, pseudoinverse, and feasible projection interface as the
-downscaling operator, so the existing MP/TV selectors, PDHG solver, residual
-losses, and G-DNSN model can be reused.
-
-The easiest starting dataset is
-[DeepInv's SimpleFastMRISliceDataset](https://deepinv.org/api/stubs/deepinv.datasets.SimpleFastMRISliceDataset.html).
-The current public **mini** knee/brain subset contains only **two images**;
-the default 80/20 split therefore gives one training and one test image. This
-is a runnable demonstration, not a useful training benchmark. Using FastMRI
-requires its [data use agreement](https://fastmri.med.nyu.edu/).
-
-For the **973-image knee subset** linked from
-[DeepInv's MRI benchmark example](https://andrewwango.github.io/deepinv-selfsup-fastmri/demo),
-download the pinned 399 MB tensor and prepare both selectors:
-
-```bash
-python scripts/download_fastmri_knee.py
-python scripts/prepare_mri_data.py --file-name fastmri_knee_singlecoil.pt \
-    --out data_cache/fastmri_knee_973 --selector mp
-python scripts/prepare_mri_data.py --file-name fastmri_knee_singlecoil.pt \
-    --out data_cache/fastmri_knee_973 --selector tv
-```
-
-The downloader verifies the published SHA256 and records source provenance.
-The MRI notebook now defaults to this subset and cache directory: **778 train /
-195 held-out images**, 128×128 pixels, and 4× undersampling. The source tensor
-contains no patient IDs, so patient-level disjointness cannot be verified;
-the cache manifest guarantees disjoint source rows. Choose `SELECTOR = "mp"`
-or `"tv"` and run the notebook from the top. The original mini caches remain
-separate in `data_cache/fastmri/`.
-The final notebook plot compares trained TV and MP models on the first test
-image, with magnitude ground truth, log k-space, cached selection, reconstruction,
-and absolute magnitude error. It restores each checkpoint's physics and network,
-uses one error colour scale, and annotates reconstruction PSNR/SSIM. Missing
-checkpoints leave their row blank; explicit `TV_CHECKPOINT` and `MP_CHECKPOINT`
-paths override the latest matching runs.
-
-To use just the two-image mini knee subset and prepare MP caches:
-
-```bash
-python scripts/prepare_mri_data.py --download --selector mp
-```
-
-The raw tensor is stored outside the repository in
-`~/.cache/deep_nullspace/fastmri/` by default (`--root` overrides this).
-This writes `data_cache/fastmri/fastmri_knee_<train|test>_s128_x4_mp.pt`
-and a split manifest. Each cache stores `(u, Ku, S(Ku))`, the exact sampling
-mask, source indices, source-file SHA256, and preprocessing/solver settings.
-Both splits use the same mask. Images are resized to 128×128 and divided by
-their maximum magnitude, with real and imaginary channels scaled together.
-Use `--selector tv` to prepare the existing constrained TV selection instead.
-
-For a larger experiment, create a local simple subset using DeepInv's
-`FastMRISliceDataset.save_simple_dataset`, ensuring subject-disjoint split
-membership when constructing the subset. Load it without a download using:
-
-```bash
-python scripts/prepare_mri_data.py --root /path/to/fastmri \
-    --file-name my_subset.pt --out data_cache/fastmri_custom --selector mp
-```
-
-Set the same `DATA_ROOT`, `FILE_NAME`, and `CACHE_DIR` in the new notebook.
-It supports `SELECTOR = "mp"` or `"tv"`, complex-channel MSE/L1/Huber training,
-magnitude PSNR/SSIM, TensorBoard figures, and best/last checkpoints with saved
-masks for restoration. Change `REBUILD_CACHE` when changing source or physics
-settings. Complex images and k-space use two real-valued channels throughout;
-only metric/display magnitudes are clipped. Data consistency is evaluated
-on the original complex output. Cached triples are not spatially augmented,
-since the cat notebook's flips/rotations do not generally commute with MRI's
-fixed Fourier mask. The simplified subset supplies magnitude-derived images
-with zero imaginary part; this experiment simulates single-coil acquisition
-and does not use raw multicoil k-space.
-
-## 5. Verification & Tests
-
-To execute the unit test suite:
+### 3. Running the Test Suite
 
 ```bash
 python tests/run_all_tests.py
 ```
 
-All 8 tests verify:
-- Exact adjointness of forward difference gradient and divergence: $\frac{|\langle Du, z \rangle - \langle u, D^* z \rangle|}{\max(|\langle Du, z \rangle|, |\langle u, D^* z \rangle|)} < 10^{-6}$
-- Exact adjointness of downscaling physics: $\frac{|\langle Ku, y \rangle - \langle u, K^* y \rangle|}{\max(\dots)} < 10^{-6}$
-- Exact pseudoinverse consistency: $\|K K^\dagger y - y\| / \|y\| = 0.0$
-- Minimal $L^2$-norm property of Moore-Penrose vs. TV
-- TV minimisation property of $S_{TV}(g)$
+---
+
+## Licence & Commercial Use
+
+This software is released under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**; see [LICENSE](LICENSE) for the full licence text.
+
+- **Academic and Research Use:** You are free to study, use, modify, and redistribute this software and derivative works under the terms of GNU GPLv3, subject to clear attribution and citing the paper ([CITATION.cff](CITATION.cff)).
+- **Commercial / Closed-Source Licensing:** Incorporating this software (or derivative works) into proprietary or closed-source commercial products without releasing source code under GPLv3 is **not** permitted under GPLv3. For commercial licensing enquiries, please contact **University College London (UCL)** / UCL Business via [sc.tudosie@ucl.ac.uk](mailto:sc.tudosie@ucl.ac.uk) (Department of Computer Science, University College London).
 
 ---
 
-## 6. Running the Downscaling Selection Example
+## Citation
 
-To run the end-to-end downscaling example on a real RGB 2D image and generate the Figure 1.1 replacement illustration:
+If you find this repository or paper useful in your research, please cite:
 
-```bash
-python examples/run_downscaling_selection.py --image data/bsds_106047.jpg --size 128 --factor 2 --max-iters 400
+```bibtex
+@inproceedings{lin2027generalised,
+  author    = {Lin, Zihan and Tudosie, Sebastian Cristian and Arridge, Simon and Kereta, {\v{Z}}eljko and Benning, Martin},
+  title     = {Generalised Deep Null Space Networks with Variational Selection Operators},
+  booktitle = {Proceedings of the First UK Conference on Inverse Problems},
+  editor    = {Lesnic, D. and Kinash, N.},
+  publisher = {Leeds University Press},
+  year      = {2027},
+  address   = {Leeds, UK}
+}
 ```
 
-### Numerical Comparison Results ($2\times$ Downscaling on BSDS500 RGB Image)
+---
 
-| Method | $\|u\|_2$ | $\mathrm{TV}(u)$ | $\|Ku - g\|_2 / \|g\|_2$ | PSNR (dB) | SSIM |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Ground Truth $u^\star$** | 100.51 | 2,345.4 | $0.00$ | $\infty$ | $1.000$ |
-| **Moore–Penrose $K^\dagger g$** | **50.23 (Minimal)** | 17,796.4 | $0.00$ | 8.12 | 0.038 |
-| **TV Selection $S_{TV}(g)$** | 99.68 | **1,730.9 (Minimal)** | $3.52 \times 10^{-8}$ | **29.11** | 0.879 |
-| **Projected Bicubic $u_{\mathrm{other}}$** | 100.46 | 2,293.5 | $0.00$ | 29.03 | **0.900** |
+## Acknowledgements
 
-### Key Observations
-1. **Identical Measurements**: All three candidates satisfy $K u = g$ to numerical precision ($< 10^{-7}$).
-2. **Minimal $L^2$-norm**: Moore-Penrose attains the theoretical minimum $\|u\|_2 = 50.23$ among all feasible candidates (as unobserved pixels are 0), but suffers severe grid artefacts ($\mathrm{TV} = 17,796$).
-3. **Minimal TV-norm**: The TV selection operator drives $\mathrm{TV}(u)$ down to $1,730.9$, recovering sharp piecewise-smooth geometry and boosting PSNR by **+21.0 dB** over Moore-Penrose.
+SCT acknowledges support from UKRI grant EP/X030733/1 and the European Union grant GA101072354. SA and MB acknowledge support from the EPSRC Maths4DL grant The Mathematics of Deep Learning, grant reference EP/V026259/1 (UKRI project reference UKRI11157); MB acknowledges support from Google through complimentary upgraded access to Google Antigravity for scientific workflows. ZK acknowledges support from the EPSRC grant EP/X010740/1.
