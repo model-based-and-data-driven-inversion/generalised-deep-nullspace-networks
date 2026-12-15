@@ -11,7 +11,7 @@ license = { file = "LICENSE" }
 requires-python = ">=3.10"
 authors = [
     { name = "Zihan Lin" },
-    { name = "Sebastian Cristian Tudosie", email = "sc.tudosie@ucl.ac.uk" },
+    { name = "Serban Cristian Tudosie", email = "sc.tudosie@ucl.ac.uk" },
     { name = "Simon Arridge" },
     { name = "Željko Kereta" },
     { name = "Martin Benning" },

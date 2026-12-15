@@ -1,7 +1,7 @@
 # Generalised Deep Null Space Networks with Variational Selection Operators
 
 <p align="center">
-  <strong>Zihan Lin<sup>*</sup></strong>, <strong>Sebastian Cristian Tudosie<sup>*</sup></strong>, <strong>Simon Arridge</strong>, <strong>Željko Kereta</strong>, and <strong>Martin Benning</strong><br>
+  <strong>Zihan Lin<sup>*</sup></strong>, <strong>Serban Cristian Tudosie<sup>*</sup></strong>, <strong>Simon Arridge</strong>, <strong>Željko Kereta</strong>, and <strong>Martin Benning</strong><br>
   <em>Department of Computer Science, University College London, London, UK</em><br>
   <sup>*</sup>Equal contribution &middot; <em>Proceedings of the First UK Conference on Inverse Problems</em> (Leeds University Press, 2027)
 </p>
@@ -182,7 +182,7 @@ If you find this repository or paper useful in your research, please cite:
 
 ```bibtex
 @inproceedings{lin2027generalised,
-  author    = {Lin, Zihan and Tudosie, Sebastian Cristian and Arridge, Simon and Kereta, {\v{Z}}eljko and Benning, Martin},
+  author    = {Lin, Zihan and Tudosie, Serban Cristian and Arridge, Simon and Kereta, {\v{Z}}eljko and Benning, Martin},
   title     = {Generalised Deep Null Space Networks with Variational Selection Operators},
   booktitle = {Proceedings of the First UK Conference on Inverse Problems},
   editor    = {Lesnic, D. and Kinash, N.},
