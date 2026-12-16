@@ -14,14 +14,14 @@
   <a href="CITATION.cff"><img src="https://img.shields.io/badge/Citation-CITATION.cff-success.svg" alt="Citation"></a>
 </p>
 
-> **Variational selection operators resolve zero-shot forward-operator shift in Deep Null-Space Networks while preserving exact data consistency $K \hat{u}_\theta(f) = f$.**  
-> Standard Deep Null-Space Networks rely on the Moore–Penrose pseudoinverse $u^0 = K^\dagger f$ and fail catastrophically when the forward operator $K$ changes at test time (for example, switching from scrambled Hadamard to Gaussian sensing in single-pixel imaging, or from 1D Cartesian to radial spokes sampling in MRI). Replacing $K^\dagger$ with a variational **selection operator** $S(f) \in \arg\min_{K u = f} J(u)$ yields informative, measurement-consistent initial estimates $u^0 = S(f)$ that transfer **zero-shot** across unseen measurement operators without retraining.
+> **Variational selection operators resolve zero-shot forward-operator shift in Deep Null-Space Networks while preserving exact data consistency $`K \hat{u}_\theta(f) = f`$.**  
+> Standard Deep Null-Space Networks rely on the Moore–Penrose pseudoinverse $u^0 = K^\dagger f$ and fail catastrophically when the forward operator $K$ changes at test time (for example, switching from scrambled Hadamard to Gaussian sensing in single-pixel imaging, or from 1D Cartesian to radial spokes sampling in MRI). Replacing $K^\dagger$ with a variational **selection operator** $`S(f) \in \arg\min_{K u = f} J(u)`$ yields informative, measurement-consistent initial estimates $u^0 = S(f)$ that transfer **zero-shot** across unseen measurement operators without retraining.
 
 <p align="center">
   <img src="assets/fig1_spi_intro_overview.png" alt="Overview of Generalised Deep Null-Space Networks for 90% single-pixel imaging comparing CRR, TV, and MP selection operators" width="95%">
 </p>
 <p align="center">
-  <em>Figure 1: Replacing Moore–Penrose $K^\dagger$ with a variational selection operator (TV or Convex Ridge Regulariser) produces data-consistent estimates $u^0 = S(f)$ paired with learned null-space refinement $(I - K^\dagger K) U_\theta(u^0)$ under 90% single-pixel compression.</em>
+  <em>Figure 1: Replacing Moore–Penrose K<sup>&dagger;</sup> with a variational selection operator (TV or Convex Ridge Regulariser) produces data-consistent estimates u<sup>0</sup> = S(f) paired with learned null-space refinement (I &minus; K<sup>&dagger;</sup>K) U<sub>&theta;</sub>(u<sup>0</sup>) under 90% single-pixel compression.</em>
 </p>
 
 ---
@@ -30,15 +30,19 @@
 
 Given a noiseless linear forward problem $f = K u^\dagger$, a single-valued **Generalised Deep Null-Space Network (G-DNSN)** (`GeneralisedDNSN` in [gdnsn.py](src/deep_nullspace/gdnsn.py)) takes the form
 
-$$\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0), \qquad u^0 = S(f),$$
+$$
+\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0), \qquad u^0 = S(f),
+$$
 
 where $S : \mathcal{Y} \to \mathcal{X}$ is a variational **selection operator** satisfying $K S(f) = f$ and $(I - K^\dagger K)$ orthogonally projects the residual neural network output onto the null space $\mathcal{N}(K)$. Consequently:
 
-- **Exact data consistency by construction:** $K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K)U_\theta(u^0) = f$ holds automatically for arbitrary network weights $\theta$ and arbitrary forward operators $K$.
-- **Choice of selection operator $S$:** This repository implements **Moore–Penrose** ($S_{\mathrm{MP}} = K^\dagger$), **Total Variation** ($S_{\mathrm{TV}}$ via projected dual-extrapolated PDHG), and **Convex Ridge Regulariser** ($S_{\mathrm{CRR}}$ via restarted projected FISTA).
-- **Training objective:** Networks are trained offline over pre-computed $(u_j^\dagger, f_j, S(f_j))$ triples using the $\ell_1\text{--}\mathrm{SSIM}$ loss ($\alpha = 0.8$):
+- **Exact data consistency by construction:** $`K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K)U_\theta(u^0) = f`$ holds automatically for arbitrary network weights $\theta$ and arbitrary forward operators $K$.
+- **Choice of selection operator $S$:** This repository implements **Moore–Penrose** ($`S_{\mathrm{MP}} = K^\dagger`$), **Total Variation** ($`S_{\mathrm{TV}}`$ via projected dual-extrapolated PDHG), and **Convex Ridge Regulariser** ($`S_{\mathrm{CRR}}`$ via restarted projected FISTA).
+- **Training objective:** Networks are trained offline over pre-computed $`(u_j^\dagger, f_j, S(f_j))`$ triples using the $`\ell_1`$–SSIM loss ($\alpha = 0.8$):
 
-$$\min_\theta \frac{1}{N_{\text{train}}} \sum_{j=1}^{N_{\text{train}}} \left[ \alpha \| \hat{u}_\theta(f_j) - u_j^\dagger \|_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j), u_j^\dagger\bigr)\right) \right].$$
+$$
+\min_\theta \frac{1}{N_{\mathrm{train}}} \sum_{j=1}^{N_{\mathrm{train}}} \left[ \alpha \lVert \hat{u}_\theta(f_j) - u_j^\dagger \rVert_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j), u_j^\dagger\bigr)\right) \right].
+$$
 
 Full mathematical algorithms, solver settings, and Section 4.1 hyperparameters are documented in [docs/algorithms.md](docs/algorithms.md).
 
@@ -46,9 +50,9 @@ Full mathematical algorithms, solver settings, and Section 4.1 hyperparameters a
 
 ## Benchmarks & Visual Gallery (Table 1, Figures 2–4)
 
-Quantitative test-set comparison across $N_{\text{test}} = 100$ held-out images for 90% Single-Pixel Imaging (AFHQ-Cat) and $4\times$ Single-Coil Brain MRI (IXI T2), evaluated both in-distribution and under **zero-shot forward-operator shift** without retraining:
+Quantitative test-set comparison across $`N_{\mathrm{test}} = 100`$ held-out images for 90% Single-Pixel Imaging (AFHQ-Cat) and $4\times$ Single-Coil Brain MRI (IXI T2), evaluated both in-distribution and under **zero-shot forward-operator shift** without retraining:
 
-| Experiment | Forward Operator | Selection Operator | Selection $u^0$ (PSNR / SSIM) | G-DNSN $\hat{u}_\theta(f)$ (PSNR / SSIM) |
+| Experiment | Forward Operator | Selection Operator | Selection $u^0$ (PSNR / SSIM) | G-DNSN $`\hat{u}_\theta(f)`$ (PSNR / SSIM) |
 | :--- | :--- | :--- | :---: | :---: |
 | **SPI (90%)** | Scrambled Hadamard *(no shift)* | **CRR** | `25.51 ± 2.48` / `0.701 ± 0.081` | **`26.08 ± 2.63` / `0.733 ± 0.078`** |
 | **SPI (90%)** | Scrambled Hadamard *(no shift)* | **TV** | `24.43 ± 2.41` / `0.643 ± 0.092` | `25.45 ± 2.59` / `0.702 ± 0.081` |
@@ -76,7 +80,7 @@ Quantitative test-set comparison across $N_{\text{test}} = 100$ held-out images 
   <img src="assets/fig4_mri_brain_x4_radial_shift.png" alt="Figure 4: 4x Brain MRI zero-shot operator shift to radial spokes k-space sampling comparing CRR, TV, and MP" width="95%">
 </p>
 <p align="center">
-  <em>Figure 4 (MRI Operator Shift): Models trained solely on 1D vertical Cartesian $4\times$ k-space masks evaluated zero-shot on unseen radial spokes masks.</em>
+  <em>Figure 4 (MRI Operator Shift): Models trained solely on 1D vertical Cartesian 4&times; k-space masks evaluated zero-shot on unseen radial spokes masks.</em>
 </p>
 
 <details>
@@ -97,10 +101,10 @@ Quantitative test-set comparison across $N_{\text{test}} = 100$ held-out images 
 
 | Paper Element | Description | Code / Documentation Location |
 | :--- | :--- | :--- |
-| **Definitions 1–2 & Eq. (3)** | Variational selection operators $S_{\mathrm{MP}}, S_{\mathrm{TV}}, S_{\mathrm{CRR}}$ | [`SelectionOperator`, `MoorePenroseSelector`, `TotalVariationSelector`, `CRRSelector`](src/deep_nullspace/selection.py) |
-| **Definition 3 & Eq. (4)–(5)** | Generalised Deep Null-Space Network $\hat{u}_\theta(f) = u^0 + (I - K^\dagger K) U_\theta(u^0)$ | [`GeneralisedDNSN`](src/deep_nullspace/gdnsn.py) |
-| **Eq. (6)** | $\ell_1\text{--}\mathrm{SSIM}$ training loss ($\alpha = 0.8$) | [`residual_loss`](src/deep_nullspace/training.py) |
-| **Algorithm 1 (PDHG)** | Dual-extrapolated projected PDHG for $S_{\mathrm{TV}}$ | [`solve_tv_selection_projected`](src/deep_nullspace/solvers.py) |
+| **Definitions 1–2 & Eq. (3)** | Variational selection operators $`S_{\mathrm{MP}}`$, $`S_{\mathrm{TV}}`$, $`S_{\mathrm{CRR}}`$ | [`SelectionOperator`, `MoorePenroseSelector`, `TotalVariationSelector`, `CRRSelector`](src/deep_nullspace/selection.py) |
+| **Definition 3 & Eq. (4)–(5)** | Generalised Deep Null-Space Network $`\hat{u}_\theta(f) = u^0 + (I - K^\dagger K) U_\theta(u^0)`$ | [`GeneralisedDNSN`](src/deep_nullspace/gdnsn.py) |
+| **Eq. (6)** | $`\ell_1`$–SSIM training loss ($\alpha = 0.8$) | [`residual_loss`](src/deep_nullspace/training.py) |
+| **Algorithm 1 (PDHG)** | Dual-extrapolated projected PDHG for $`S_{\mathrm{TV}}`$ | [`solve_tv_selection_projected`](src/deep_nullspace/solvers.py) |
 | **Algorithm 2 (CRR-FISTA)** | Restarted projected FISTA with pre-trained `RidgeRegularizer` | [`CRRSelector`](src/deep_nullspace/selection.py), [`RidgeRegularizer`](src/deep_nullspace/crr.py) |
 | **Algorithm 3 & Section 4.1** | Offline caching, U-Net (`UNet` + `HaarDWT` + `SpectralSpatialBlock`), hyperparameters | [`networks.py`](src/deep_nullspace/networks.py), [docs/algorithms.md](docs/algorithms.md) |
 | **SPI Forward Operators** | Scrambled/unscrambled Hadamard and Gaussian CS matrices ($K$) | [`SinglePixelPhysics`](src/deep_nullspace/physics.py), [spi.py](src/deep_nullspace/spi.py) |
@@ -137,7 +141,7 @@ uv sync --extra notebooks --extra dev
 
 ### 1. Instant CPU Smoke Check (No External Datasets Required)
 
-Verify the full mathematical pipeline—exact data consistency ($\|K\hat{u}_\theta(f) - f\|_2 / \|f\|_2 < 10^{-5}$), operator shifts, and headless figure export—on bundled test imagery ([data/bsds_250087.jpg](data/bsds_250087.jpg)):
+Verify the full mathematical pipeline—exact data consistency ($`\lVert K\hat{u}_\theta(f) - f \rVert_2 / \lVert f \rVert_2 < 10^{-5}`$), operator shifts, and headless figure export—on bundled test imagery ([data/bsds_250087.jpg](data/bsds_250087.jpg)):
 
 ```bash
 python scripts/reproduce_table1.py --smoke --output-dir outputs/smoke_table1

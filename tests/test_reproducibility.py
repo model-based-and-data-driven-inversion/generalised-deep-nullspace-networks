@@ -165,6 +165,11 @@ def test_repository_hygiene() -> None:
         assert local_patterns[0] not in text, f"Hardcoded local user path in {rel}"
         assert not re.search(forbidden_token, text, flags=re.IGNORECASE), f"Unexpected token in {rel}"
 
+    for rel in ("README.md", "docs/algorithms.md"):
+        md_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
+        for html_block in re.findall(r"<p\b[^>]*>.*?</p>", md_text, flags=re.DOTALL):
+            assert "$" not in html_block, f"Unrendered LaTeX math inside HTML <p> block in {rel}"
+
     for rel in (
         "scripts/export_figures.py",
         "scripts/prepare_selection_data.py",
