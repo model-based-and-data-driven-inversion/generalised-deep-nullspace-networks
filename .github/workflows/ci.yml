@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "release/*"]
+  pull_request:
+    branches: ["main", "release/*"]
+
+jobs:
+  test-and-smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install CPU PyTorch and package dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e ".[dev]"
+
+      - name: Run unit tests
+        env:
+          MPLCONFIGDIR: /tmp/mpl_cache
+        run: python tests/run_all_tests.py
+
+      - name: Run Table 1 smoke verification
+        env:
+          MPLCONFIGDIR: /tmp/mpl_cache
+        run: python scripts/reproduce_table1.py --smoke --output-dir /tmp/smoke_table1
+
+      - name: Run figure smoke verification
+        env:
+          MPLCONFIGDIR: /tmp/mpl_cache
+        run: python scripts/reproduce_figures.py --smoke --output-dir /tmp/smoke_figures
