@@ -38,6 +38,7 @@ ENV/
 htmlcov/
 .matplotlib_cache/
 .DS_Store
+.vscode/
 
 # Cached training data and outputs
 /data/AFHQ-Cat-128x128/
