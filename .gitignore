@@ -38,3 +38,16 @@ ENV/
 htmlcov/
 .matplotlib_cache/
 .DS_Store
+
+# Cached training data and outputs
+/data/AFHQ-Cat-128x128/
+/data/AFHQ-128x128/
+data_cache/
+data/*_cache/
+checkpoints/
+runs/
+outputs/
+figures/paper/
+
+# Local agent instructions (private workspace paths)
+AGENTS.md

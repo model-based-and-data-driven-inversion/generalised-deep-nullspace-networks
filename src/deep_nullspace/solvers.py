@@ -27,12 +27,12 @@ import time
 from typing import Tuple, Dict, Any, Optional, Union
 import torch
 
-from deep_nullspace.operators import TVOperator
-from deep_nullspace.physics import DownscalingPhysics
+from deep_nullspace.operators import TGVOperator, TVOperator
+from deep_nullspace.physics import DownscalingPhysics, MRIPhysics
 
 
 def solve_tv_selection_projected(
-    physics: DownscalingPhysics,
+    physics: Union[DownscalingPhysics, MRIPhysics],
     f: torch.Tensor,
     tv_op: Optional[TVOperator] = None,
     max_iters: int = 500,
@@ -44,14 +44,17 @@ def solve_tv_selection_projected(
     init: Optional[torch.Tensor] = None,
     log_interval: int = 25,
     verbose: bool = False,
+    delta: Union[float, torch.Tensor] = 0.0,
 ) -> Tuple[torch.Tensor, Dict[str, Any]]:
-    r"""Solve S(f) = argmin_u { TV(u) | K u = f } via Projected PDHG.
+    r"""Solve R_delta(f) = argmin_u { TV(u) | ||K u - f||_2 <= delta } via Projected PDHG.
+
+    When delta = 0, this reduces to the exact selection S_TV(f) = argmin_u { TV(u) | K u = f }.
 
     Dual-extrapolated update scheme:
         1. z^{k+1} = Pi_{B_alpha}(z^k + sigma * D(u_k))
         2. z_bar^{k+1} = 2 * z^{k+1} - z^k
         3. v^{k+1} = u^k - tau * D^*(z_bar^{k+1})
-        4. u^{k+1} = Pi_{F(f)}(v^{k+1}) = v^{k+1} - K^\dagger(K(v^{k+1}) - f)
+        4. u^{k+1} = Pi_{F_delta(f)}(v^{k+1})
 
     Stopping Criterion:
         Terminates when both normalised primal and dual step differences satisfy:
@@ -60,7 +63,7 @@ def solve_tv_selection_projected(
         after at least min_iters iterations.
 
     Args:
-        physics: Downscaling forward operator K.
+        physics: Forward operator K (DownscalingPhysics or MRIPhysics).
         f: Measurement tensor of shape (B, C, H/s, W/s) or (C, H/s, W/s).
         tv_op: TVOperator instance. If None, instantiates a default.
         max_iters: Maximum PDHG iterations.
@@ -69,9 +72,10 @@ def solve_tv_selection_projected(
         tol_dual: Relative tolerance for dual iterate change ||z^{k+1} - z^k|| / ||z^k||.
         alpha: Dual-ball radius for TV (scales TV norm).
         step_factor: Safety factor in (0, 1) for step sizes.
-        init: Initial high-res tensor. If None, uses Moore-Penrose pseudoinverse K^\dagger(f).
+        init: Initial high-res tensor. If None, uses Morozov-projected pseudoinverse.
         log_interval: Logging frequency.
         verbose: Print progress if True.
+        delta: Morozov discrepancy radius >= 0 (0.0 for exact equality constraint).
 
     Returns:
         u: Final reconstructed high-resolution image tensor.
@@ -84,19 +88,25 @@ def solve_tv_selection_projected(
     if not has_batch:
         f = f.unsqueeze(0)
 
-    # Initialise primal variable with Moore-Penrose inverse (minimal 2-norm solution)
+    is_noisy = isinstance(delta, torch.Tensor) or delta > 0.0
+
+    # Initialise primal variable on F_delta(f)
     if init is None:
-        u_k = physics.A_dagger(f).clone()
+        u_dag = physics.A_dagger(f)
+        if is_noisy:
+            u_k = physics.project_discrepancy_ball(torch.zeros_like(u_dag), f, delta)
+        else:
+            u_k = u_dag.clone()
     else:
         u_k = init.clone() if init.ndim == 4 else init.unsqueeze(0).clone()
-        u_k = physics.project_feasible(u_k, f)
+        u_k = physics.project_discrepancy_ball(u_k, f, delta)
 
     # Initialise dual field z = 0
     B, C, H, W = u_k.shape
-    z_k = torch.zeros((B, C, 2, H, W), dtype=u_k.dtype, device=u_k.device)
+    z_k = torch.zeros_like(tv_op.gradient(u_k))
 
-    # Step sizes: tau * sigma * ||D||^2 < 1
-    norm_D = 8.0**0.5
+    # Step sizes: tau * sigma * ||D||^2 < 1 (||D||^2 <= 8 for TV)
+    norm_D = tv_op.norm_bound()**0.5
     tau = step_factor / norm_D
     sigma = step_factor / norm_D
 
@@ -124,8 +134,8 @@ def solve_tv_selection_projected(
         # 3. Primal unconstrained step
         v = u_k - tau * tv_op.adjoint(z_bar)
 
-        # 4. Exact affine projection onto K u = f
-        u_next = physics.project_feasible(v, f)
+        # 4. Exact projection onto F_delta(f) = {u : ||K u - f||_2 <= delta}
+        u_next = physics.project_discrepancy_ball(v, f, delta)
 
         # 5. Compute normalised primal and dual differences
         primal_diff = torch.norm(u_next - u_k).item()
@@ -179,7 +189,7 @@ def solve_tv_selection_projected(
 
 
 def solve_tv_selection_saddle(
-    physics: DownscalingPhysics,
+    physics: Union[DownscalingPhysics, MRIPhysics],
     f: torch.Tensor,
     tv_op: Optional[TVOperator] = None,
     max_iters: int = 1000,
@@ -248,10 +258,10 @@ def solve_tv_selection_saddle(
 
     # Dual variables: p (measurement) and z (spatial gradient)
     p_k = torch.zeros_like(f)
-    z_k = torch.zeros((B, C, 2, H, W), dtype=u_k.dtype, device=u_k.device)
+    z_k = torch.zeros_like(tv_op.gradient(u_k))
 
     # Step sizes: tau * sigma * (||K||^2 + ||D||^2) < 1
-    L = (physics.norm_sq + 8.0)**0.5
+    L = (physics.norm_sq + tv_op.norm_bound())**0.5
     tau = step_factor / L
     sigma = step_factor / L
 
@@ -344,7 +354,7 @@ def solve_tv_selection_saddle(
 
 
 def solve_tv_selection(
-    physics: DownscalingPhysics,
+    physics: Union[DownscalingPhysics, MRIPhysics],
     f: torch.Tensor,
     method: str = "auto",
     **kwargs: Any,
@@ -352,11 +362,11 @@ def solve_tv_selection(
     """Unified entry point for computing the TV selection operator S(f).
 
     Args:
-        physics: DownscalingPhysics operator K.
+        physics: Union[DownscalingPhysics, MRIPhysics] operator K.
         f: Measurement tensor.
         method: 'projected', 'saddle', or 'auto'.
-                If 'auto', uses 'projected' when filter is None (exact decimation),
-                and 'saddle' for filtered downsampling.
+                If 'auto', uses 'projected' when an exact projection is available
+                (decimation or MRI), and 'saddle' otherwise.
         **kwargs: Arguments forwarded to the chosen solver.
 
     Returns:
@@ -364,7 +374,7 @@ def solve_tv_selection(
         history: Convergence metrics dictionary.
     """
     if method == "auto":
-        method = "projected" if physics.filter is None else "saddle"
+        method = "projected" if physics.has_exact_projection else "saddle"
 
     if method == "projected":
         return solve_tv_selection_projected(physics, f, **kwargs)
@@ -372,3 +382,105 @@ def solve_tv_selection(
         return solve_tv_selection_saddle(physics, f, **kwargs)
     else:
         raise ValueError(f"Unknown solver method '{method}'. Choose 'projected' or 'saddle'.")
+
+
+def solve_tgv_selection_projected(
+    physics: Union[DownscalingPhysics, MRIPhysics],
+    f: torch.Tensor,
+    tgv_op: Optional[TGVOperator] = None,
+    max_iters: int = 500,
+    min_iters: int = 25,
+    tol_primal: float = 1e-5,
+    tol_dual: float = 1e-5,
+    step_factor: float = 0.99,
+    init: Optional[torch.Tensor] = None,
+    log_interval: int = 25,
+    verbose: bool = False,
+    delta: Union[float, torch.Tensor] = 0.0,
+) -> Tuple[torch.Tensor, Dict[str, Any]]:
+    r"""Solve R_{delta, TGV}(f) = argmin_u { TGV^2(u) | ||K u - f||_2 <= delta } via Projected PDHG.
+
+    Dual-extrapolated update scheme:
+        1. p^{k+1} = Pi_{B_{alpha1}}(p^k + sigma * (D u^k - w^k))
+        2. q^{k+1} = Pi_{B_{alpha0}}(q^k + sigma * E w^k)
+        3. p_bar = 2 p^{k+1} - p^k,  q_bar = 2 q^{k+1} - q^k
+        4. u^{k+1} = Pi_{F_delta(f)}(u^k - tau * D^* p_bar)
+        5. w^{k+1} = w^k - tau * (-p_bar + E^* q_bar)
+    """
+    if tgv_op is None:
+        tgv_op = TGVOperator()
+
+    has_batch = (f.ndim == 4)
+    if not has_batch:
+        f = f.unsqueeze(0)
+
+    is_noisy = isinstance(delta, torch.Tensor) or delta > 0.0
+    if init is None:
+        u_dag = physics.A_dagger(f)
+        u_k = physics.project_discrepancy_ball(torch.zeros_like(u_dag), f, delta) if is_noisy else u_dag.clone()
+    else:
+        u_k = init.clone() if init.ndim == 4 else init.unsqueeze(0).clone()
+        u_k = physics.project_discrepancy_ball(u_k, f, delta)
+
+    b, c, h, wid = u_k.shape
+    w_k = torch.zeros((b, c, 2, h, wid), dtype=u_k.dtype, device=u_k.device)
+    p_k = torch.zeros_like(w_k)
+    q_k = torch.zeros((b, c, 3, h, wid), dtype=u_k.dtype, device=u_k.device)
+
+    L = tgv_op.norm_bound() ** 0.5
+    tau = step_factor / L
+    sigma = step_factor / L
+    f_norm = torch.norm(f).item() + 1e-12
+
+    history = {
+        "iteration": [], "tgv": [], "rel_residual": [],
+        "rel_primal_diff": [], "rel_dual_diff": [], "wall_time": [],
+    }
+    start_time = time.perf_counter()
+
+    for k in range(1, max_iters + 1):
+        # 1. Dual updates
+        p_next = tgv_op.prox_dual_p(p_k + sigma * (tgv_op.tv_op.gradient(u_k) - w_k))
+        q_next = tgv_op.prox_dual_q(q_k + sigma * tgv_op.sym_gradient(w_k))
+
+        # 2. Dual extrapolation
+        p_bar = 2.0 * p_next - p_k
+        q_bar = 2.0 * q_next - q_k
+
+        # 3. Primal updates + exact projection onto F_delta(f)
+        u_next = physics.project_discrepancy_ball(
+            u_k - tau * tgv_op.tv_op.adjoint(p_bar), f, delta
+        )
+        w_next = w_k - tau * (-p_bar + tgv_op.sym_adjoint(q_bar))
+
+        # 4. Normalised primal/dual step differences
+        du_sq = ((u_next - u_k) ** 2).sum() + ((w_next - w_k) ** 2).sum()
+        u_sq = (u_k ** 2).sum() + (w_k ** 2).sum()
+        rel_primal = (du_sq.sqrt() / (u_sq.sqrt() + 1e-12)).item()
+
+        dp_sq = ((p_next - p_k) ** 2).sum() + ((q_next - q_k) ** 2).sum()
+        p_sq = (p_k ** 2).sum() + (q_k ** 2).sum()
+        rel_dual = (dp_sq.sqrt() / (p_sq.sqrt() + 1e-12)).item()
+
+        u_k, w_k, p_k, q_k = u_next, w_next, p_next, q_next
+
+        converged = k >= min_iters and rel_primal <= tol_primal and rel_dual <= tol_dual
+        if k % log_interval == 0 or k == max_iters or converged:
+            res = torch.norm(physics.A(u_k) - f).item() / f_norm
+            tgv_val = tgv_op.tgv_value(u_k, w_k)
+            elapsed = time.perf_counter() - start_time
+            history["iteration"].append(k)
+            history["tgv"].append(tgv_val)
+            history["rel_residual"].append(res)
+            history["rel_primal_diff"].append(rel_primal)
+            history["rel_dual_diff"].append(rel_dual)
+            history["wall_time"].append(elapsed)
+            if verbose:
+                print(
+                    f"[TGV PDHG] Iter {k:4d}/{max_iters:4d} | TGV: {tgv_val:8.2f} | "
+                    f"Rel Res: {res:.2e} | Primal Δ: {rel_primal:.2e} | Dual Δ: {rel_dual:.2e} | Time: {elapsed:.2f}s"
+                )
+        if converged:
+            break
+
+    return u_k if has_batch else u_k.squeeze(0), history

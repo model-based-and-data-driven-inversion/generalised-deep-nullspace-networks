@@ -7,7 +7,26 @@ name = "deep_nullspace"
 version = "0.1.0"
 description = "Generalised Deep Null Space Networks with Variational Selection Operators"
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
+authors = [
+    { name = "Zihan Lin" },
+    { name = "Serban Cristian Tudosie", email = "sc.tudosie@ucl.ac.uk" },
+    { name = "Simon Arridge" },
+    { name = "Željko Kereta" },
+    { name = "Martin Benning" },
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Topic :: Scientific/Engineering :: Mathematics",
+]
 dependencies = [
     "torch>=2.0.0",
     "torchvision>=0.15.0",
@@ -15,8 +34,19 @@ dependencies = [
     "numpy>=1.24.0",
     "matplotlib>=3.7.0",
     "scipy>=1.10.0",
+    "PyWavelets>=1.4.0",
     "pillow>=9.0.0",
+    "tqdm>=4.65.0",
+    "datasets>=3.0.0",
+    "huggingface-hub>=0.24.0",
 ]
+
+[project.optional-dependencies]
+notebooks = ["ipykernel>=6.0", "tensorboard>=2.14", "nbformat>=5.0"]
+dev = ["pytest>=7.0"]
+
+[project.urls]
+Repository = "https://github.com/model-based-and-data-driven-inversion/generalised-deep-nullspace-networks"
 
 [tool.setuptools.packages.find]
 where = ["src"]
