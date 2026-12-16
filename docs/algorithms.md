@@ -23,13 +23,19 @@ For the two forward operators studied in the paper (`src/deep_nullspace/physics.
 - **Single-pixel imaging (`SinglePixelPhysics`, $`K = M P_{\mathrm{col}}`$ or $K = G$):** Under subsampling ($m < n$), the scrambled Walsh–Hadamard operator $`K = M H P_{\mathrm{col}}`$ has orthonormal rows ($`K K^* = I_m`$), giving $`K^\dagger = K^*`$. For the Gaussian sensing matrix $`G \in \mathbb{R}^{m \times n}`$, the full-row-rank Moore–Penrose pseudoinverse is $`G^\dagger = G^\top (G G^\top)^{-1}`$, solved via Cholesky factorisation of the $m \times m$ Gram matrix $`(G G^\top + 10^{-6} I_m)`$ in `SinglePixelPhysics.A_dagger`.
 - **Single-coil MRI (`MRIPhysics`, $K = M \mathcal{F}$):** $\mathcal{F}$ is the orthonormal 2D Fourier transform (`torch.fft.fft2(..., norm="ortho")`), so $`K^\dagger = \mathcal{F}^* M^*`$ and the null-space projector simplifies to $`(I - K^\dagger K) = \mathcal{F}^* (I - M) \mathcal{F}`$, computed in $O(n \log n)$ operations.
 
-Using any variational selection operator $S : \mathcal{Y} \to \mathcal{X}$ satisfying $K S(f) = f$, the single-valued Generalised Deep Null-Space Network (G-DNSN, `GeneralisedDNSN` in `src/deep_nullspace/gdnsn.py`) forms
+In general Banach spaces, a **Generalised Deep Null Space Network (G-DNSN)** maps a measurement $`f \in \mathcal{R}(K)`$ to the set-valued estimate
 
 $$
-\hat{u}_\theta(f) = S(f) + (I - K^\dagger K)\, U_\theta(S(f)),
+\Lambda_\theta(f) := S(f) + \{ T_\theta(f) \} - S\bigl(K T_\theta(f)\bigr),
 $$
 
-guaranteeing $`K \hat{u}_\theta(f) = K S(f) + K(I - K^\dagger K) U_\theta(S(f)) = f`$ up to floating-point precision regardless of $`U_\theta`$ or shifts in the forward operator $K$ at test time.
+which guarantees $K u = f$ for every $`u \in \Lambda_\theta(f)`$ whenever $`K v = f`$ for all $`v \in S(f)`$. In the paper's finite-dimensional Hilbert-space experiments (`GeneralisedDNSN` in `src/deep_nullspace/gdnsn.py`), choosing a baseline $`u^0 \in S_J(f)`$ and parameterising $`T_\theta(f) := (I - K^\dagger K)\, U_\theta(u^0)`$ gives $`K T_\theta(f) = 0`$. Whenever $`0 \in S_J(0)`$, taking the zero representative $`v_2 = 0 \in S_J(K T_\theta(f)) = S_J(0)`$ avoids a second iterative solve and yields the single-valued member
+
+$$
+\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0) \in \Lambda_\theta(f),
+$$
+
+which satisfies $`K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K) U_\theta(u^0) = f`$ up to floating-point precision regardless of $`U_\theta`$ or shifts in the forward operator $K$ at test time.
 
 ---
 

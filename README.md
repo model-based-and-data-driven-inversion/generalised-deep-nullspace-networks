@@ -14,8 +14,8 @@
   <a href="CITATION.cff"><img src="https://img.shields.io/badge/Citation-CITATION.cff-success.svg" alt="Citation"></a>
 </p>
 
-> **Variational selection operators resolve zero-shot forward-operator shift in Deep Null-Space Networks while preserving exact data consistency $`K \hat{u}_\theta(f) = f`$.**  
-> Standard Deep Null-Space Networks rely on the Moore–Penrose pseudoinverse $u^0 = K^\dagger f$ and fail catastrophically when the forward operator $K$ changes at test time (for example, switching from scrambled Hadamard to Gaussian sensing in single-pixel imaging, or from 1D Cartesian to radial spokes sampling in MRI). Replacing $K^\dagger$ with a variational **selection operator** $`S(f) \in \arg\min_{K u = f} J(u)`$ yields informative, measurement-consistent initial estimates $u^0 = S(f)$ that transfer **zero-shot** across unseen measurement operators without retraining.
+> **Variational selection operators generalise Deep Null-Space Networks to Banach spaces and resolve zero-shot forward-operator shift while preserving unconditional data consistency ($K u = f$ for every $`u \in \Lambda_\theta(f)`$).**  
+> Classical Hilbert-space Deep Null-Space Networks rely on the linear Moore–Penrose pseudoinverse $`u^0 = K^\dagger f`$, which suffers from strong operator-dependent artefacts and fails catastrophically when the forward operator $K$ changes at test time (for example, switching from scrambled Hadamard to Gaussian sensing in single-pixel imaging, or from 1D Cartesian to radial spokes sampling in MRI). Replacing $`K^\dagger`$ with a set-valued variational **selection operator** $`S_J(f) := \arg\min_{u \in \mathcal{X}} \{ J(u) \text{ subject to } K u = f \}`$ produces data-consistent, prior-conforming initial estimates whose learned corrections transfer **zero-shot** across unseen measurement operators without retraining.
 
 <p align="center">
   <img src="assets/fig1_spi_intro_overview.png" alt="Overview of Generalised Deep Null-Space Networks for 90% single-pixel imaging comparing CRR, TV, and MP selection operators" width="95%">
@@ -28,20 +28,53 @@
 
 ## Method at a Glance
 
-Given a noiseless linear forward problem $f = K u^\dagger$, a single-valued **Generalised Deep Null-Space Network (G-DNSN)** (`GeneralisedDNSN` in [gdnsn.py](src/deep_nullspace/gdnsn.py)) takes the form
+### 1. Variational Selection Operators (Definitions 1–2, Eqs. (1)–(3))
+
+Let $K : \mathcal{X} \to \mathcal{Y}$ be a bounded linear forward operator from a real Banach space $\mathcal{X}$ to a real Hilbert space $\mathcal{Y}$, with noiseless observation $f = K u^\dagger$. A set-valued mapping $`S : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ with non-empty values is a **selection operator** if
 
 $$
-\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0), \qquad u^0 = S(f),
+S(K u) \subset \{ u \} + \mathcal{N}(K) \qquad \forall u \in \mathcal{X},
 $$
 
-where $S : \mathcal{Y} \to \mathcal{X}$ is a variational **selection operator** satisfying $K S(f) = f$ and $(I - K^\dagger K)$ orthogonally projects the residual neural network output onto the null space $\mathcal{N}(K)$. Consequently:
-
-- **Exact data consistency by construction:** $`K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K)U_\theta(u^0) = f`$ holds automatically for arbitrary network weights $\theta$ and arbitrary forward operators $K$.
-- **Choice of selection operator $S$:** This repository implements **Moore–Penrose** ($`S_{\mathrm{MP}} = K^\dagger`$), **Total Variation** ($`S_{\mathrm{TV}}`$ via projected dual-extrapolated PDHG), and **Convex Ridge Regulariser** ($`S_{\mathrm{CRR}}`$ via restarted projected FISTA).
-- **Training objective:** Networks are trained offline over pre-computed $`(u_j^\dagger, f_j, S(f_j))`$ triples using the $`\ell_1`$–SSIM loss ($\alpha = 0.8$):
+which ensures $K v = f$ for every $v \in S(f)$. Given a proper, convex, lower semi-continuous regularisation functional $J : \mathcal{X} \to \mathbb{R} \cup \{+\infty\}$, the **variational selection operator** $`S_J : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ is defined as
 
 $$
-\min_\theta \frac{1}{N_{\mathrm{train}}} \sum_{j=1}^{N_{\mathrm{train}}} \left[ \alpha \lVert \hat{u}_\theta(f_j) - u_j^\dagger \rVert_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j), u_j^\dagger\bigr)\right) \right].
+S_J(f) := \arg\min_{u \in \mathcal{X}} \left\{ J(u) \quad \text{subject to} \quad K u = f \right\}.
+$$
+
+Whenever $`S_J(f) \neq \emptyset`$ for all $`f \in \mathcal{R}(K)`$, $`S_J`$ satisfies the selection property above:
+
+- **Total variation ($`S_{\mathrm{TV}}`$):** $J(u) = \mathrm{TV}(u)$ yields edge-preserving baselines computed via projected dual-extrapolated PDHG.
+- **Learned convex ridge regulariser ($`S_{\mathrm{CRR}}`$):** Smooth pre-trained convex regularisers $`J_{\mathrm{CRR}}`$ (computed via restarted projected FISTA) mitigate TV staircasing while retaining convexity.
+- **Moore–Penrose pseudoinverse ($`S_{\mathrm{MP}}`$):** When $\mathcal{X}$ is a Hilbert space, the special quadratic choice $`J(u) = \frac{1}{2}\lVert u \rVert_{\mathcal{X}}^2`$ recovers the singleton linear selection operator $`S_{\mathrm{MP}}(f) = \{ K^\dagger f \}`$.
+
+### 2. Set-Valued Generalised DNSN (Definition 3, Eq. (4) & Theorem 1)
+
+Without requiring $\mathcal{X}$ to be a Hilbert space or invoking the Moore–Penrose pseudoinverse $`K^\dagger`$, a **Generalised Deep Null Space Network (G-DNSN)** combines a set-valued selection operator $`S : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ with a parameterised neural network $`T_\theta : \mathcal{Y} \to \mathcal{X}`$ via the Minkowski sum
+
+$$
+\Lambda_\theta(f) := S(f) + \{ T_\theta(f) \} - S\bigl(K T_\theta(f)\bigr) = S(f) + P_{\mathcal{N}(K)}^S\bigl(T_\theta(f)\bigr),
+$$
+
+where $`P_{\mathcal{N}(K)}^S(w) := \{ w \} - S(K w) \subset \mathcal{N}(K)`$ extracts null-space components relative to $S$. In particular:
+
+- **Unconditional data consistency (Theorem 1):** For any admissible selection operator $S$ and any mapping $`T_\theta : \mathcal{Y} \to \mathcal{X}`$, $`\Lambda_\theta(f)`$ is non-empty and **every** element $`u = v_1 + T_\theta(f) - v_2 \in \Lambda_\theta(f)`$ (with $`v_1 \in S(f)`$ and $`v_2 \in S(K T_\theta(f))`$) satisfies $`K u = K v_1 + K T_\theta(f) - K v_2 = f`$.
+- **Classical DNSN as a special case:** Choosing the Hilbert-space linear selection operator $`S(y) = \{ K^\dagger y \}`$ collapses $`\Lambda_\theta(f)`$ to the singleton classical DNSN estimator $`K^\dagger f + (I - K^\dagger K) T_\theta(f)`$.
+
+### 3. Offline Residual Training & Experimental Realisation (Section 3.2, Eqs. (5)–(6))
+
+Pre-computing feasible baselines $`u_j^0 \in S_J(f_j)`$ for each training pair $`(u_j^\dagger, f_j)`$ yields exact null-space residual targets $`r_j^\dagger := u_j^\dagger - u_j^0 \in \mathcal{N}(K)`$. In a general Banach space, a network $`T_\theta(f_j)`$ can be fitted directly to $`r_j^\dagger`$ offline without differentiating through iterative solvers (and whenever $`T_\theta(f_j) = r_j^\dagger`$ and $`0 \in S_J(0)`$, we obtain $`u_j^\dagger \in \Lambda_\theta(f_j)`$).
+
+In our finite-dimensional Hilbert-space SPI and MRI experiments (`GeneralisedDNSN` in [gdnsn.py](src/deep_nullspace/gdnsn.py)), we vary the baseline selection operator $`u^0 \in S_J(f)`$ while parameterising $`T_\theta(f) := (I - K^\dagger K)\, U_\theta(u^0)`$ for an image-to-image network $`U_\theta : \mathcal{X} \to \mathcal{X}`$. Because $`K T_\theta(f) = 0`$, whenever $`0 \in S_J(0)`$ one can select $`v_2 = 0 \in S_J(K T_\theta(f)) = S_J(0)`$ in $`\Lambda_\theta(f)`$, avoiding a second variational solve and yielding an exact single-valued representative of the G-DNSN set:
+
+$$
+\hat{u}_\theta(f) := u^0 + (I - K^\dagger K)\, U_\theta(u^0) \in \Lambda_\theta(f), \qquad u^0 \in S_J(f),
+$$
+
+trained offline via the $`\ell^1`$–SSIM objective ($\alpha = 0.8$):
+
+$$
+\min_\theta \frac{1}{N_{\mathrm{train}}} \sum_{j=1}^{N_{\mathrm{train}}} \left[ \alpha \lVert \hat{u}_\theta(f_j) - u_j^\dagger \rVert_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j),\, u_j^\dagger\bigr)\right) \right].
 $$
 
 Full mathematical algorithms, solver settings, and Section 4.1 hyperparameters are documented in [docs/algorithms.md](docs/algorithms.md).
@@ -102,8 +135,8 @@ Quantitative test-set comparison across $`N_{\mathrm{test}} = 100`$ held-out ima
 | Paper Element | Description | Code / Documentation Location |
 | :--- | :--- | :--- |
 | **Definitions 1–2 & Eq. (3)** | Variational selection operators $`S_{\mathrm{MP}}`$, $`S_{\mathrm{TV}}`$, $`S_{\mathrm{CRR}}`$ | [`SelectionOperator`, `MoorePenroseSelector`, `TotalVariationSelector`, `CRRSelector`](src/deep_nullspace/selection.py) |
-| **Definition 3 & Eq. (4)–(5)** | Generalised Deep Null-Space Network $`\hat{u}_\theta(f) = u^0 + (I - K^\dagger K) U_\theta(u^0)`$ | [`GeneralisedDNSN`](src/deep_nullspace/gdnsn.py) |
-| **Eq. (6)** | $`\ell_1`$–SSIM training loss ($\alpha = 0.8$) | [`residual_loss`](src/deep_nullspace/training.py) |
+| **Definition 3, Theorem 1 & Eq. (4)–(5)** | Set-valued $`\Lambda_\theta(f) := S(f) + \{T_\theta(f)\} - S(K T_\theta(f))`$ and Hilbert-space realisation $`\hat{u}_\theta(f) \in \Lambda_\theta(f)`$ | [`GeneralisedDNSN`](src/deep_nullspace/gdnsn.py) |
+| **Eq. (6)** | $`\ell^1`$–SSIM training loss ($\alpha = 0.8$) | [`residual_loss`](src/deep_nullspace/training.py) |
 | **Algorithm 1 (PDHG)** | Dual-extrapolated projected PDHG for $`S_{\mathrm{TV}}`$ | [`solve_tv_selection_projected`](src/deep_nullspace/solvers.py) |
 | **Algorithm 2 (CRR-FISTA)** | Restarted projected FISTA with pre-trained `RidgeRegularizer` | [`CRRSelector`](src/deep_nullspace/selection.py), [`RidgeRegularizer`](src/deep_nullspace/crr.py) |
 | **Algorithm 3 & Section 4.1** | Offline caching, U-Net (`UNet` + `HaarDWT` + `SpectralSpatialBlock`), hyperparameters | [`networks.py`](src/deep_nullspace/networks.py), [docs/algorithms.md](docs/algorithms.md) |
