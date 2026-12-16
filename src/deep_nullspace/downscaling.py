@@ -14,12 +14,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Tuple, Union
 
 import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
+
+if TYPE_CHECKING:
+    from torch.utils.tensorboard import SummaryWriter
 
 from deep_nullspace.data import (
     SelectionPairDataset,
@@ -388,7 +390,18 @@ def train_downscaling_model(
         torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1), eta_min=min_lr)
         if cosine_lr else None
     )
-    writer = SummaryWriter(str(run_dir), flush_secs=5) if log_tensorboard else None
+    if log_tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+        except ImportError as exc:
+            raise ImportError(
+                "TensorBoard logging requires the 'tensorboard' package. "
+                "Install notebook extras via `pip install -e \".[notebooks]\"` "
+                "or pass `log_tensorboard=False`."
+            ) from exc
+        writer = SummaryWriter(str(run_dir), flush_secs=5)
+    else:
+        writer = None
     sel_label = selector_display_label(
         config["selector"],
         config.get("cache_metadata", {}).get("wavelet", "db8"),

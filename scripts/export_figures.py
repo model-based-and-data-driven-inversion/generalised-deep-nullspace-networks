@@ -1,6 +1,7 @@
 """Export publication figures for Generalised Deep Null Space Networks."""
 
 import os
+from pathlib import Path
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 import numpy as np
@@ -12,11 +13,14 @@ from deep_nullspace.selection import MoorePenroseSelector, TotalVariationSelecto
 from deep_nullspace.utils import load_and_preprocess_image, tensor_to_numpy, get_device
 from deep_nullspace.metrics import calculate_psnr, calculate_ssim, calculate_tv, calculate_l2_norm, calculate_relative_residual
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
 def main():
     device = get_device()
     print(f"Device: {device}")
 
-    img_path = "/Users/martinbenning/Documents/Repositories/Research/deep_nullspace/data/bsds_106047.jpg"
+    img_path = str(REPO_ROOT / "data" / "bsds_106047.jpg")
     u_gt = load_and_preprocess_image(img_path, size=None, device=device)
     B, C, H, W = u_gt.shape
     factor = 4
@@ -79,8 +83,7 @@ def main():
             s.set_linewidth(width)
 
     target_dirs = [
-        "/Users/martinbenning/Documents/Repositories/Research/deep_nullspace/figures",
-        "/Users/martinbenning/Documents/Repositories/Papers/Generalised-deep-null-space-networks/figures",
+        str(REPO_ROOT / "outputs" / "downscaling_figures"),
     ]
     for d in target_dirs:
         os.makedirs(d, exist_ok=True)

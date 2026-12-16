@@ -12,14 +12,16 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Tuple, Union
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap, SymLogNorm
 from matplotlib.ticker import MaxNLocator
 import torch
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
+
+if TYPE_CHECKING:
+    from torch.utils.tensorboard import SummaryWriter
 
 from deep_nullspace.data import (
     SelectionPairDataset,
@@ -242,7 +244,18 @@ def train_spi_model(
         torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1), eta_min=min_lr)
         if cosine_lr else None
     )
-    writer = SummaryWriter(str(run_dir), flush_secs=5) if log_tensorboard else None
+    if log_tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+        except ImportError as exc:
+            raise ImportError(
+                "TensorBoard logging requires the 'tensorboard' package. "
+                "Install notebook extras via `pip install -e \".[notebooks]\"` "
+                "or pass `log_tensorboard=False`."
+            ) from exc
+        writer = SummaryWriter(str(run_dir), flush_secs=5)
+    else:
+        writer = None
     sel_label = str(config["selector"]).upper()
     history, global_step, best_psnr = [], 0, float("-inf")
     start = time.perf_counter()
@@ -349,6 +362,7 @@ def plot_spi_comparison(
     image_path: Optional[Union[str, Path]] = None,
     dataset: str = "afhq_cat",
     kinds: Sequence[str] = ("crr", "tv", "mp"),
+    sample_index: int = 0,
     save_pdf: bool = False,
     save_path: Optional[Union[str, Path]] = None,
     dpi: int = 300,
@@ -396,6 +410,7 @@ def plot_spi_comparison(
         custom_u = load_centre_crops([p], size=128, grayscale=True)
 
     rows: Dict[str, Dict[str, Any]] = {}
+    sample_name: Optional[str] = None
     for kind, path in paths.items():
         if path is None:
             print(f"{kind.upper()}: no checkpoint yet; leaving this row blank")
@@ -414,13 +429,16 @@ def plot_spi_comparison(
             if not cache_path.is_absolute():
                 cache_path = root / cache_path
             cache = torch.load(cache_path, map_location="cpu", weights_only=True, mmap=True)
-            u = cache["u"][:1].to(device, copy=True)
+            u = cache["u"][sample_index:sample_index + 1].to(device, copy=True)
+            names = cache.get("metadata", {}).get("names")
+            if names and sample_index < len(names):
+                sample_name = str(names[sample_index])
             if override_phys is not None:
                 f = model.physics.A(u)
                 base = model.select(f)
             else:
-                f = cache["f"][:1].to(device, copy=True)
-                base = cache["selection"][:1].to(device, copy=True)
+                f = cache["f"][sample_index:sample_index + 1].to(device, copy=True)
+                base = cache["selection"][sample_index:sample_index + 1].to(device, copy=True)
 
         raw_u = model.hallucinate(base)
         null_u = model.null_space_component(raw_u) if model.subtract_selection else raw_u

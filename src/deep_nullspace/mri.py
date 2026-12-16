@@ -17,7 +17,7 @@ import tarfile
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Tuple, Union
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap, SymLogNorm
@@ -26,8 +26,10 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
 from tqdm.auto import tqdm
+
+if TYPE_CHECKING:
+    from torch.utils.tensorboard import SummaryWriter
 
 from deep_nullspace.data import (
     SelectionPairDataset,
@@ -299,7 +301,18 @@ def train_mri_model(
         torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(epochs, 1), eta_min=min_lr)
         if cosine_lr else None
     )
-    writer = SummaryWriter(str(run_dir), flush_secs=5) if log_tensorboard else None
+    if log_tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+        except ImportError as exc:
+            raise ImportError(
+                "TensorBoard logging requires the 'tensorboard' package. "
+                "Install notebook extras via `pip install -e \".[notebooks]\"` "
+                "or pass `log_tensorboard=False`."
+            ) from exc
+        writer = SummaryWriter(str(run_dir), flush_secs=5)
+    else:
+        writer = None
     selector_label = str(config.get("selector", "S")).upper()
     delta = float(config.get("cache_metadata", {}).get("delta", 0.0))
 
@@ -631,9 +644,9 @@ def plot_mri_comparison(
     crr_checkpoint: Optional[Union[str, Path]] = None,
     tv_checkpoint: Optional[Union[str, Path]] = None,
     mp_checkpoint: Optional[Union[str, Path]] = None,
+    kinds: Sequence[str] = ("crr", "tv", "mp"),
     noisy: bool = False,
     sample_index: int = 0,
-    kinds: Sequence[str] = ("crr", "tv", "mp"),
     save_pdf: bool = False,
     save_path: Optional[Union[str, Path]] = None,
     dpi: int = 300,
@@ -682,13 +695,15 @@ def plot_mri_comparison(
             rel = diff_norm / f.norm().clamp_min(1e-12)
             kspace = torch.log1p(complex_magnitude(f))
             kspace /= kspace.amax().clamp_min(1e-12)
+            names = cmeta.get("names", [])
+            sample_name = str(names[sample_index]) if sample_index < len(names) else f"test[{sample_index}]"
             rows[kind] = {
                 "panels": tuple(x[0, 0].detach().cpu() for x in (target, kspace, base_mag, pred)),
                 "error": (pred - target).abs()[0, 0].cpu(),
                 "hallucination": halluc,
                 "ground_truth": u.cpu(), "measurement": f.cpu(),
                 "mask": cmeta["mask"], "source_sha256": cmeta["source_sha256"],
-                "name": cmeta["names"][sample_index], "epoch": ckpt["epoch"],
+                "name": sample_name, "epoch": ckpt["epoch"],
                 "delta": float(cmeta.get("delta", 0.0)),
                 "psnr_base": calculate_psnr(base_mag, target), "ssim_base": calculate_ssim(base_mag, target),
                 "psnr": calculate_psnr(pred, target), "ssim": calculate_ssim(pred, target),
@@ -700,7 +715,7 @@ def plot_mri_comparison(
     ref = next(iter(rows.values()), None)
     for row in rows.values():
         if row["name"] != ref["name"] or row["source_sha256"] != ref["source_sha256"]:
-            raise ValueError("Available models must refer to the same first test image.")
+            raise ValueError("Available models must refer to the same test image.")
         for key in ("ground_truth", "measurement", "mask"):
             if not torch.equal(row[key], ref[key]):
                 raise ValueError(f"Available models must share the same {key}.")
@@ -899,15 +914,15 @@ def plot_mri_ood_mask_comparison(
     size: int,
     file_name: Optional[str],
     device: Union[str, torch.device],
-    mask_type: str = "spiral",
+    mask_type: str = "radial",
     center_fraction: float = 0.08,
     mask_seed: int = 0,
     crr_checkpoint: Optional[Union[str, Path]] = None,
     tv_checkpoint: Optional[Union[str, Path]] = None,
     mp_checkpoint: Optional[Union[str, Path]] = None,
+    kinds: Sequence[str] = ("crr", "tv", "mp"),
     noisy: bool = False,
     sample_index: int = 0,
-    kinds: Sequence[str] = ("crr", "tv", "mp"),
     save_pdf: bool = False,
     save_path: Optional[Union[str, Path]] = None,
     dpi: int = 300,
@@ -962,6 +977,7 @@ def plot_mri_ood_mask_comparison(
         ood_model = GeneralisedDNSN(ood_physics, ood_selector, model.network).eval()
 
         base = ood_selector(f_meas)
+        halluc = ood_model.hallucinate(base)[0].detach().cpu()
         recon = ood_model(f_meas, base=base)
         halluc = ood_model.hallucinate(base)[0].detach().cpu()
 
