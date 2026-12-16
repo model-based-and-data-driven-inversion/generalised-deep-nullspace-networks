@@ -165,10 +165,22 @@ def test_repository_hygiene() -> None:
         assert local_patterns[0] not in text, f"Hardcoded local user path in {rel}"
         assert not re.search(forbidden_token, text, flags=re.IGNORECASE), f"Unexpected token in {rel}"
 
+    punct = set("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
     for rel in ("README.md", "docs/algorithms.md"):
         md_text = (REPO_ROOT / rel).read_text(encoding="utf-8")
         for html_block in re.findall(r"<p\b[^>]*>.*?</p>", md_text, flags=re.DOTALL):
             assert "$" not in html_block, f"Unrendered LaTeX math inside HTML <p> block in {rel}"
+        in_dd = False
+        for idx, line in enumerate(md_text.splitlines(), 1):
+            if line.strip() == "$$":
+                in_dd = not in_dd
+                continue
+            spans = [line] if in_dd else re.findall(r"\$([^$]+)\$", re.sub(r"`[^`]+`", "", re.sub(r"\$`[^`]+`\$", "", line)))
+            for span in spans:
+                for m in re.finditer(r"\\(.)", span):
+                    assert m.group(1) not in punct, (
+                        f"CommonMark-stripped backslash escape '\\{m.group(1)}' in {rel}:{idx}: {line}"
+                    )
 
     for rel in (
         "scripts/export_figures.py",

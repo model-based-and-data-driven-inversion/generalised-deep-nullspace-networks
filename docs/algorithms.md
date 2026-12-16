@@ -9,13 +9,13 @@ This document supplements Section 3 and Section 4.1 of *Generalised Deep Null Sp
 For a linear forward operator $K : \mathcal{X} \to \mathcal{Y}$ and noiseless measurement $f = K u^\dagger$, the affine feasible set of exact data-consistent candidates is
 
 $$
-\mathcal{F}(f) := \{ u \in \mathcal{X} : K u = f \}.
+\mathcal{F}(f) := \lbrace u \in \mathcal{X} : K u = f \rbrace.
 $$
 
 The Euclidean orthogonal projection onto $\mathcal{F}(f)$ has the closed form
 
 $$
-\Pi_{\mathcal{F}(f)}(z) = K^\dagger f + (I - K^\dagger K)\, z = z + K^\dagger (f - K z).
+\Pi_{\mathcal{F}(f)}(z) = K^\dagger f + (I - K^\dagger K) z = z + K^\dagger (f - K z).
 $$
 
 For the two forward operators studied in the paper (`src/deep_nullspace/physics.py`):
@@ -26,13 +26,13 @@ For the two forward operators studied in the paper (`src/deep_nullspace/physics.
 In general Banach spaces, a **Generalised Deep Null Space Network (G-DNSN)** maps a measurement $`f \in \mathcal{R}(K)`$ to the set-valued estimate
 
 $$
-\Lambda_\theta(f) := S(f) + \{ T_\theta(f) \} - S\bigl(K T_\theta(f)\bigr),
+\Lambda_\theta(f) := S(f) + \lbrace T_\theta(f) \rbrace - S\bigl(K T_\theta(f)\bigr),
 $$
 
 which guarantees $K u = f$ for every $`u \in \Lambda_\theta(f)`$ whenever $`K v = f`$ for all $`v \in S(f)`$. In the paper's finite-dimensional Hilbert-space experiments (`GeneralisedDNSN` in `src/deep_nullspace/gdnsn.py`), choosing a baseline $`u^0 \in S_J(f)`$ and parameterising $`T_\theta(f) := (I - K^\dagger K)\, U_\theta(u^0)`$ gives $`K T_\theta(f) = 0`$. Whenever $`0 \in S_J(0)`$, taking the zero representative $`v_2 = 0 \in S_J(K T_\theta(f)) = S_J(0)`$ avoids a second iterative solve and yields the single-valued member
 
 $$
-\hat{u}_\theta(f) = u^0 + (I - K^\dagger K)\, U_\theta(u^0) \in \Lambda_\theta(f),
+\hat{u}_\theta(f) = u^0 + (I - K^\dagger K) U_\theta(u^0) \in \Lambda_\theta(f),
 $$
 
 which satisfies $`K \hat{u}_\theta(f) = K u^0 + K(I - K^\dagger K) U_\theta(u^0) = f`$ up to floating-point precision regardless of $`U_\theta`$ or shifts in the forward operator $K$ at test time.
@@ -77,7 +77,7 @@ where $`R_{\mathrm{CRR}}`$ is a smooth convex learned ridge regulariser evaluate
    - **Nesterov momentum update:** $`y^{(k+1)} = u^{(k+1)} + \beta_k (u^{(k+1)} - u^{(k)})`$.
    - **Stopping criterion:** Checked every 20 iterations and at $`k + 1 = N_{\max}`$; stop when $`\lVert u^{(k+1)} - u^{(k)} \rVert_2 / \max(\lVert u^{(k+1)} \rVert_2, 10^{-12}) < \mathrm{tol}_{\mathrm{step}}`$.
 
-For complex-valued single-coil MRI tensors $(B, 2, H, W)$, `CRRSelector` applies the regulariser along the real and imaginary channels via its channel-wise regularisation interface while projecting the full complex iterate onto $\{u : K u = f\}$.
+For complex-valued single-coil MRI tensors $(B, 2, H, W)$, `CRRSelector` applies the regulariser along the real and imaginary channels via its channel-wise regularisation interface while projecting the full complex iterate onto $\lbrace u : K u = f \rbrace$.
 
 **Paper parameters:** `sigma = 5.0`, `max_iters = 150`, `tol_step = 1e-4`, `step_scale = 10.0`.
 
@@ -91,7 +91,7 @@ Because every selection operator $`S(f_j)`$ is fixed prior to network optimisati
 2. **Forward pass during training:** Given cached $`(u_j^\dagger, f_j, u_j^0)`$:
 
    $$
-   \hat{u}_\theta(f_j) = u_j^0 + (I - K^\dagger K)\, U_\theta(u_j^0).
+   \hat{u}_\theta(f_j) = u_j^0 + (I - K^\dagger K) U_\theta(u_j^0).
    $$
 
    Notice that no iterative solver runs inside the training loop, and if a linear null-space network uses `residual_loss`, the target residual reduces directly against $`(u_j^\dagger, u_j^0)`$.

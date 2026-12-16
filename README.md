@@ -33,13 +33,13 @@
 Let $K : \mathcal{X} \to \mathcal{Y}$ be a bounded linear forward operator from a real Banach space $\mathcal{X}$ to a real Hilbert space $\mathcal{Y}$, with noiseless observation $f = K u^\dagger$. A set-valued mapping $`S : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ with non-empty values is a **selection operator** if
 
 $$
-S(K u) \subset \{ u \} + \mathcal{N}(K) \qquad \forall u \in \mathcal{X},
+S(K u) \subset \lbrace u \rbrace + \mathcal{N}(K) \qquad \forall u \in \mathcal{X},
 $$
 
-which ensures $K v = f$ for every $v \in S(f)$. Given a proper, convex, lower semi-continuous regularisation functional $J : \mathcal{X} \to \mathbb{R} \cup \{+\infty\}$, the **variational selection operator** $`S_J : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ is defined as
+which ensures $K v = f$ for every $v \in S(f)$. Given a proper, convex, lower semi-continuous regularisation functional $J : \mathcal{X} \to \mathbb{R} \cup \lbrace +\infty \rbrace$, the **variational selection operator** $`S_J : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ is defined as
 
 $$
-S_J(f) := \arg\min_{u \in \mathcal{X}} \left\{ J(u) \quad \text{subject to} \quad K u = f \right\}.
+S_J(f) := \arg\min_{u \in \mathcal{X}} \left\lbrace J(u) \quad \text{subject to} \quad K u = f \right\rbrace.
 $$
 
 Whenever $`S_J(f) \neq \emptyset`$ for all $`f \in \mathcal{R}(K)`$, $`S_J`$ satisfies the selection property above:
@@ -53,7 +53,7 @@ Whenever $`S_J(f) \neq \emptyset`$ for all $`f \in \mathcal{R}(K)`$, $`S_J`$ sat
 Without requiring $\mathcal{X}$ to be a Hilbert space or invoking the Moore–Penrose pseudoinverse $`K^\dagger`$, a **Generalised Deep Null Space Network (G-DNSN)** combines a set-valued selection operator $`S : \mathcal{R}(K) \rightrightarrows \mathcal{X}`$ with a parameterised neural network $`T_\theta : \mathcal{Y} \to \mathcal{X}`$ via the Minkowski sum
 
 $$
-\Lambda_\theta(f) := S(f) + \{ T_\theta(f) \} - S\bigl(K T_\theta(f)\bigr) = S(f) + P_{\mathcal{N}(K)}^S\bigl(T_\theta(f)\bigr),
+\Lambda_\theta(f) := S(f) + \lbrace T_\theta(f) \rbrace - S\bigl(K T_\theta(f)\bigr) = S(f) + P_{\mathcal{N}(K)}^S\bigl(T_\theta(f)\bigr),
 $$
 
 where $`P_{\mathcal{N}(K)}^S(w) := \{ w \} - S(K w) \subset \mathcal{N}(K)`$ extracts null-space components relative to $S$. In particular:
@@ -68,13 +68,13 @@ Pre-computing feasible baselines $`u_j^0 \in S_J(f_j)`$ for each training pair $
 In our finite-dimensional Hilbert-space SPI and MRI experiments (`GeneralisedDNSN` in [gdnsn.py](src/deep_nullspace/gdnsn.py)), we vary the baseline selection operator $`u^0 \in S_J(f)`$ while parameterising $`T_\theta(f) := (I - K^\dagger K)\, U_\theta(u^0)`$ for an image-to-image network $`U_\theta : \mathcal{X} \to \mathcal{X}`$. Because $`K T_\theta(f) = 0`$, whenever $`0 \in S_J(0)`$ one can select $`v_2 = 0 \in S_J(K T_\theta(f)) = S_J(0)`$ in $`\Lambda_\theta(f)`$, avoiding a second variational solve and yielding an exact single-valued representative of the G-DNSN set:
 
 $$
-\hat{u}_\theta(f) := u^0 + (I - K^\dagger K)\, U_\theta(u^0) \in \Lambda_\theta(f), \qquad u^0 \in S_J(f),
+\hat{u}_\theta(f) := u^0 + (I - K^\dagger K) U_\theta(u^0) \in \Lambda_\theta(f), \qquad u^0 \in S_J(f),
 $$
 
 trained offline via the $`\ell^1`$–SSIM objective ($\alpha = 0.8$):
 
 $$
-\min_\theta \frac{1}{N_{\mathrm{train}}} \sum_{j=1}^{N_{\mathrm{train}}} \left[ \alpha \lVert \hat{u}_\theta(f_j) - u_j^\dagger \rVert_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j),\, u_j^\dagger\bigr)\right) \right].
+\min_\theta \frac{1}{N_{\mathrm{train}}} \sum_{j=1}^{N_{\mathrm{train}}} \left[ \alpha \lVert \hat{u}_\theta(f_j) - u_j^\dagger \rVert_1 + (1 - \alpha) \left(1 - \mathrm{SSIM}\bigl(\hat{u}_\theta(f_j), u_j^\dagger\bigr)\right) \right].
 $$
 
 Full mathematical algorithms, solver settings, and Section 4.1 hyperparameters are documented in [docs/algorithms.md](docs/algorithms.md).
