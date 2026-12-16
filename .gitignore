@@ -39,6 +39,7 @@ htmlcov/
 .matplotlib_cache/
 .DS_Store
 .vscode/
+paper/
 
 # Cached training data and outputs
 /data/AFHQ-Cat-128x128/

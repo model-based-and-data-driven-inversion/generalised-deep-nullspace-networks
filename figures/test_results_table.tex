@@ -1,0 +1,30 @@
+\begin{table}[t]
+\centering
+\caption{Test-set reconstruction statistics (mean $\pm$ std over $N = 100$ test images) for Single-Pixel Imaging (SPI, 90\% compression, AFHQ-Cat) and $4\times$ accelerated single-coil MRI (IXI T2 Brain). Models are trained on a single forward operator (in-distribution) and evaluated zero-shot under an unseen forward operator (operator shift) without retraining. Best G-DNSN metrics per block are highlighted in \textbf{bold}.}
+\label{tab:test_results}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lllcccc}
+\toprule
+& & & \multicolumn{2}{c}{Selection $S(f)$} & \multicolumn{2}{c}{G-DNSN $\Lambda_\theta(f)$} \\
+\cmidrule(lr){4-5} \cmidrule(lr){6-7}
+Problem & Forward operator & Selector & PSNR & SSIM & PSNR & SSIM \\
+\midrule
+\multirow{3}{*}{SPI (90\%)} & \multirow{3}{*}{Scrambled Hadamard (train)} & CRR & $25.51 \pm 2.48$ & $0.701 \pm 0.081$ & $\mathbf{26.08} \pm 2.63$ & $\mathbf{0.733} \pm 0.078$ \\
+ &  & TV & $24.43 \pm 2.41$ & $0.643 \pm 0.092$ & $25.45 \pm 2.59$ & $0.702 \pm 0.081$ \\
+ &  & MP & $14.06 \pm 2.08$ & $0.182 \pm 0.054$ & $23.28 \pm 2.05$ & $0.591 \pm 0.072$ \\
+\midrule
+\multirow{3}{*}{SPI (90\%)} & \multirow{3}{*}{Gaussian CS (shift)} & CRR & $25.06 \pm 2.39$ & $0.682 \pm 0.078$ & $25.12 \pm 2.54$ & $\mathbf{0.705} \pm 0.075$ \\
+ &  & TV & $24.43 \pm 2.40$ & $0.643 \pm 0.092$ & $\mathbf{25.38} \pm 2.55$ & $0.701 \pm 0.081$ \\
+ &  & MP & $7.07 \pm 1.67$ & $0.041 \pm 0.019$ & $15.69 \pm 1.27$ & $0.230 \pm 0.038$ \\
+\midrule
+\multirow{3}{*}{MRI ($4\times$)} & \multirow{3}{*}{1D Cartesian (train)} & CRR & $27.48 \pm 1.37$ & $0.835 \pm 0.029$ & $\mathbf{32.15} \pm 1.67$ & $\mathbf{0.944} \pm 0.015$ \\
+ &  & TV & $26.71 \pm 1.43$ & $0.792 \pm 0.032$ & $31.31 \pm 1.67$ & $0.930 \pm 0.017$ \\
+ &  & MP & $22.05 \pm 1.00$ & $0.527 \pm 0.040$ & $30.31 \pm 1.53$ & $0.908 \pm 0.022$ \\
+\midrule
+\multirow{3}{*}{MRI ($4\times$)} & \multirow{3}{*}{Radial spokes (shift)} & CRR & $30.87 \pm 1.71$ & $0.885 \pm 0.035$ & $\mathbf{31.61} \pm 1.66$ & $\mathbf{0.869} \pm 0.029$ \\
+ &  & TV & $29.28 \pm 1.76$ & $0.810 \pm 0.055$ & $30.29 \pm 1.71$ & $0.846 \pm 0.041$ \\
+ &  & MP & $24.03 \pm 0.98$ & $0.431 \pm 0.033$ & $25.80 \pm 0.99$ & $0.521 \pm 0.025$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
