@@ -462,8 +462,8 @@ def prepare_mri_selection_data(
     """
     if not 0 < train_percent < 1 or batch_size < 1:
         raise ValueError("Require 0 < train_percent < 1 and batch_size >= 1.")
-    if selector not in ("mp", "tv"):
-        raise ValueError("MRI cache preparation supports selector='mp' or 'tv'.")
+    if selector not in ("crr", "mp", "tv"):
+        raise ValueError("MRI cache preparation supports selector='crr', 'mp', or 'tv'.")
     u, source = load_fastmri_images(root, anatomy, size, file_name, download)
     n_total = len(u)
     if train_limit is not None:

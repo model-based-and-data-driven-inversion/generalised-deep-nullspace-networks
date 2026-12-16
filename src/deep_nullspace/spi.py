@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap, SymLogNorm
+from matplotlib.ticker import MaxNLocator
 import torch
 from torch.utils.data import DataLoader
 from torch.utils.tensorboard import SummaryWriter
@@ -347,6 +349,12 @@ def plot_spi_comparison(
     image_path: Optional[Union[str, Path]] = None,
     dataset: str = "afhq_cat",
     kinds: Sequence[str] = ("crr", "tv", "mp"),
+    save_pdf: bool = False,
+    save_path: Optional[Union[str, Path]] = None,
+    dpi: int = 300,
+    show: bool = True,
+    grayscale: bool = True,
+    show_title: bool = False,
 ) -> Dict[str, Dict[str, Any]]:
     """Compare trained CRR, TV, and MP SPI models under ``forward_matrix``.
 
@@ -356,6 +364,11 @@ def plot_spi_comparison(
         eval_seed: Seed used to build the evaluation sensing matrix (defaults to ``seed``).
             Passing ``eval_seed != seed`` with ``"scrambled_hadamard"`` or ``"gaussian"``
             evaluates zero-shot on a freshly drawn CS matrix.
+        save_pdf: If ``True`` (and ``save_path`` is ``None``), save a vector PDF into
+            ``<root>/figures/`` using a descriptive filename.
+        save_path: Optional explicit output path (e.g. ``.pdf`` or ``.png``) to save the figure.
+        dpi: Resolution used when saving raster figures.
+        show: Whether to display the figure with ``plt.show()``.
     """
     if forward_matrix not in SinglePixelPhysics.MATRICES:
         raise ValueError(f"forward_matrix must be one of {SinglePixelPhysics.MATRICES}.")
@@ -413,6 +426,7 @@ def plot_spi_comparison(
         null_u = model.null_space_component(raw_u) if model.subtract_selection else raw_u
         recon = base + null_u
         pred = recon.clamp(0, 1)
+        sel_clamped = base.clamp(0, 1)
         rel = (model.physics.A(recon) - f).norm() / f.norm().clamp_min(1e-12)
         rows[kind] = {
             "panels": tuple(t[0].detach().cpu() for t in (u, base, pred)),
@@ -421,82 +435,411 @@ def plot_spi_comparison(
             "null_component": null_u[0].detach().cpu(),
             "psnr": calculate_psnr(pred, u),
             "ssim": calculate_ssim(pred, u),
-            "base_psnr": calculate_psnr(base.clamp(0, 1), u),
+            "base_psnr": calculate_psnr(sel_clamped, u),
+            "base_ssim": calculate_ssim(sel_clamped, u),
             "residual": rel.item(),
             "epoch": ckpt["epoch"],
         }
 
     err_max = max(max((r["error"].max().item() for r in rows.values()), default=0.0), 1e-12)
-    fig, axes = plt.subplots(len(kinds), 6, figsize=(21, 3.6 * len(kinds)), squeeze=False, layout="constrained")
-    titles = (
-        "Ground truth u",
-        "Selection S(f)",
-        "G-DNSN reconstruction",
-        "Absolute error |recon - u|",
-        "Raw U_theta(S(f))",
-        "Null-space (I - K†K) U_theta",
-    )
-    err_im = None
-    for r_idx, kind in enumerate(kinds):
-        res = rows.get(kind)
-        row_net_lim = (
-            max(
-                res["hallucination"].abs().max().item(),
-                res["null_component"].abs().max().item(),
-                1e-12,
-            )
-            if res is not None else 1.0
+    net_lim = max(max((r["hallucination"].abs().max().item() for r in rows.values()), default=0.0), 1e-12)
+    if grayscale:
+        err_cmap = "gray"
+        net_cmap = LinearSegmentedColormap.from_list(
+            "sym_gray", [(0.0, "#ffffff"), (0.5, "#000000"), (1.0, "#ffffff")],
         )
-        row_net_im = None
-        for c_idx, title in enumerate(titles):
-            ax = axes[r_idx, c_idx]
-            ax.set_title(title, fontsize=11)
+    else:
+        err_cmap = "inferno"
+        net_cmap = LinearSegmentedColormap.from_list(
+            "dark_div",
+            [
+                (0.00, "#d8f3ff"),
+                (0.22, "#2b8cbe"),
+                (0.40, "#08306b"),
+                (0.50, "#000000"),
+                (0.60, "#7f0000"),
+                (0.78, "#e34a33"),
+                (1.00, "#fff0cc"),
+            ],
+        )
+    linthresh = max(min(0.15, 0.1 * net_lim), 1e-6)
+    net_norm = SymLogNorm(linthresh=linthresh, linscale=0.5, vmin=-net_lim, vmax=net_lim)
+    titles = (
+        r"Selection $S(f)$",
+        r"G-DNSN $\Lambda_\theta(f)$",
+        r"Ground truth $u^\dagger$",
+        r"Absolute error $|\Lambda_\theta(f) - u^\dagger|$",
+        r"Network output $U_\theta(S(f))$",
+    )
+    # res["panels"] stores (u, base, pred); map display columns 0, 1, 2 -> (base, pred, u)
+    panel_idx = (1, 2, 0)
+    rc = {
+        "font.family": "serif",
+        "mathtext.fontset": "stix",
+        "axes.edgecolor": "#333333",
+        "axes.linewidth": 0.7,
+    }
+    badge_kw = {
+        "ha": "left",
+        "va": "bottom",
+        "fontsize": 11.2,
+        "fontweight": "bold",
+        "color": "white",
+        "linespacing": 1.22,
+        "bbox": {
+            "boxstyle": "round,pad=0.30",
+            "facecolor": (0.0, 0.0, 0.0, 0.78),
+            "edgecolor": "none",
+        },
+    }
+
+    with plt.rc_context(rc):
+        n_rows, n_cols = len(kinds), 5
+        cell = 2.45
+        gap = 0.055
+        margin_l, margin_r = 0.56, 0.12
+        margin_t = 0.72 if show_title else 0.42
+        margin_b = 0.70
+        fig_w = margin_l + n_cols * cell + (n_cols - 1) * gap + margin_r
+        fig_h = margin_b + n_rows * cell + (n_rows - 1) * gap + margin_t
+        fig, axes = plt.subplots(
+            n_rows, n_cols,
+            figsize=(fig_w, fig_h),
+            squeeze=False,
+            facecolor="white",
+        )
+        fig.subplots_adjust(
+            left=margin_l / fig_w,
+            right=1.0 - margin_r / fig_w,
+            top=1.0 - margin_t / fig_h,
+            bottom=margin_b / fig_h,
+            wspace=gap / cell,
+            hspace=gap / cell,
+        )
+
+        col_ims: Dict[int, Any] = {}
+        for r_idx, kind in enumerate(kinds):
+            res = rows.get(kind)
+            for c_idx, title in enumerate(titles):
+                ax = axes[r_idx, c_idx]
+                if r_idx == 0:
+                    ax.set_title(title, fontsize=13.5, pad=9)
+                ax.set_xticks([])
+                ax.set_yticks([])
+                ax.set_aspect("equal")
+                if res is None:
+                    ax.set_frame_on(False)
+                    continue
+                if c_idx == 3:
+                    col_ims[c_idx] = ax.imshow(
+                        res["error"].squeeze(0).numpy(),
+                        cmap=err_cmap, vmin=0, vmax=err_max, interpolation="nearest",
+                    )
+                elif c_idx == 4:
+                    col_ims[c_idx] = ax.imshow(
+                        res["hallucination"].squeeze(0).numpy(),
+                        cmap=net_cmap, norm=net_norm, interpolation="nearest",
+                    )
+                else:
+                    col_ims[c_idx] = ax.imshow(
+                        res["panels"][panel_idx[c_idx]].clamp(0, 1).squeeze(0).numpy(),
+                        cmap="gray", vmin=0, vmax=1, interpolation="nearest",
+                    )
+
+            axes[r_idx, 0].set_ylabel(
+                kind.upper() if res is not None else f"{kind.upper()}\n(N/A)",
+                fontsize=14.5, fontweight="bold", labelpad=10,
+            )
+
+            if res is not None:
+                axes[r_idx, 0].text(
+                    0.04, 0.04,
+                    f"PSNR {res['base_psnr']:.2f}\nSSIM {res['base_ssim']:.3f}",
+                    transform=axes[r_idx, 0].transAxes,
+                    **badge_kw,
+                )
+                axes[r_idx, 1].text(
+                    0.04, 0.04,
+                    f"PSNR {res['psnr']:.2f}\nSSIM {res['ssim']:.3f}",
+                    transform=axes[r_idx, 1].transAxes,
+                    **badge_kw,
+                )
+                print(
+                    f"{kind.upper()}: base {res['base_psnr']:.2f} dB / {res['base_ssim']:.3f} -> "
+                    f"G-DNSN {res['psnr']:.2f} dB / {res['ssim']:.3f} | res {res['residual']:.2e}"
+                )
+
+        # Shared horizontal colorbars below all 5 columns (slightly inset so edge ticks never touch)
+        fig.canvas.draw()
+        cbar_h = 0.16 / fig_h
+        cbar_gap = 0.12 / fig_h
+        for c_idx in range(n_cols):
+            im = col_ims.get(c_idx)
+            if im is None:
+                continue
+            pos = axes[-1, c_idx].get_position()
+            pad_x = 0.06 * pos.width
+            cax = fig.add_axes([pos.x0 + pad_x, pos.y0 - cbar_gap - cbar_h, pos.width - 2 * pad_x, cbar_h])
+            cbar = fig.colorbar(im, cax=cax, orientation="horizontal")
+            if c_idx < 3:
+                cbar.set_ticks([0.0, 0.5, 1.0])
+                cbar.ax.set_xticklabels(["0", "0.5", "1"])
+            elif c_idx == 3:
+                cbar.locator = MaxNLocator(nbins=3)
+                cbar.update_ticks()
+            else:
+                if net_lim >= 1.0:
+                    outer = float(int(net_lim)) if net_lim >= 2.0 else round(net_lim, 1)
+                    mid = round(linthresh * 2, 1) if outer >= 1.0 else round(net_lim / 4, 2)
+                    ticks = [-outer, -mid, 0.0, mid, outer] if mid < 0.6 * outer else [-outer, 0.0, outer]
+                else:
+                    outer = round(net_lim, 2)
+                    mid = round(linthresh * 1.5, 2)
+                    ticks = [-outer, -mid, 0.0, mid, outer] if 0 < mid < 0.55 * outer else [-outer, 0.0, outer]
+                cbar.set_ticks(ticks)
+                cbar.ax.set_xticklabels([f"{t:g}" for t in ticks])
+            cbar.ax.tick_params(labelsize=10.5, length=3.0, width=0.75, pad=3)
+            cbar.outline.set_linewidth(0.7)
+            cbar.outline.set_edgecolor("#444444")
+
+        op_labels = {
+            "scrambled_hadamard": (
+                "Scrambled Hadamard (shift)" if resolved_eval_seed != seed else "Scrambled Hadamard"
+            ),
+            "hadamard": "Unscrambled Hadamard",
+            "gaussian": "Gaussian CS",
+        }
+        pct = int(round(100 * compression))
+        img_suffix = f" · {Path(image_path).stem}" if image_path is not None else ""
+        if show_title:
+            fig.suptitle(
+                f"SPI ({pct}%) — {op_labels[forward_matrix]}{img_suffix}",
+                fontsize=14,
+                fontweight="bold",
+                y=1.0 - 0.18 / fig_h,
+            )
+
+        out_path: Optional[Path] = None
+        if save_path is not None:
+            out_path = Path(save_path)
+            if not out_path.is_absolute():
+                out_path = root / out_path
+        elif save_pdf:
+            parts = [f"spi{pct}", forward_matrix]
+            if is_operator_shift and forward_matrix != "hadamard":
+                parts.append(f"seed{resolved_eval_seed}")
+            if image_path is not None:
+                parts.append(Path(image_path).stem)
+            out_path = root / "figures" / ("_".join(parts) + ".pdf")
+
+        if out_path is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out_path, dpi=dpi, bbox_inches="tight", facecolor="white")
+            print(f"Saved figure: {out_path}")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+    return rows
+
+
+@torch.no_grad()
+def plot_spi_feasible_selections(
+    root: Union[str, Path],
+    compression: float,
+    device: Union[str, torch.device],
+    seed: int = 0,
+    dataset: str = "afhq_cat",
+    sample_index: int = 0,
+    image_path: Optional[Union[str, Path]] = None,
+    forward_matrix: str = "scrambled_hadamard",
+    save_pdf: bool = False,
+    save_path: Optional[Union[str, Path]] = None,
+    dpi: int = 300,
+    show: bool = True,
+    show_title: bool = True,
+) -> Dict[str, Any]:
+    """Plot a single-row publication figure of S_MP(f), S_TV(f), and their null-space residuals in N(K).
+
+    Shows 5 panels in one row:
+        [u | S_MP(f) | u - S_MP(f) in N(K) | S_TV(f) | u - S_TV(f) in N(K)]
+    with both null-space residuals displayed on a shared symmetric diverging scale.
+    """
+    root = Path(root)
+    tag = spi_tag(compression=compression, scrambled=(forward_matrix == "scrambled_hadamard"), seed=seed)
+    cache_dir = root / f"data_cache/{dataset}_spi"
+    mp_cache_path = cache_dir / f"{dataset}_test_s128_{tag}_mp.pt"
+    tv_cache_path = cache_dir / f"{dataset}_test_s128_{tag}_tv.pt"
+
+    use_cache = (
+        image_path is None
+        and forward_matrix == "scrambled_hadamard"
+        and mp_cache_path.is_file()
+        and tv_cache_path.is_file()
+    )
+    if use_cache:
+        c_mp = torch.load(mp_cache_path, map_location="cpu", weights_only=True, mmap=True)
+        c_tv = torch.load(tv_cache_path, map_location="cpu", weights_only=True, mmap=True)
+        u = c_mp["u"][sample_index:sample_index + 1].to(device, copy=True)
+        f = c_mp["f"][sample_index:sample_index + 1].to(device, copy=True)
+        s_mp = c_mp["selection"][sample_index:sample_index + 1].to(device, copy=True)
+        s_tv = c_tv["selection"][sample_index:sample_index + 1].to(device, copy=True)
+        physics = spi_physics_from_metadata(c_mp["metadata"], device=device)
+    else:
+        physics = SinglePixelPhysics(
+            (1, 128, 128), compression=compression, forward_matrix=forward_matrix,
+            seed=seed, device=device,
+        )
+        if image_path is not None:
+            p = Path(image_path)
+            if not p.is_absolute():
+                p = root / p
+            u = load_centre_crops([p], size=128, grayscale=True).to(device)
+        else:
+            splits = _resolve_afhq_splits(root, dataset)
+            u = load_centre_crops([splits["test"][sample_index]], size=128, grayscale=True).to(device)
+        f = physics.A(u)
+        s_mp = build_selector(physics, "mp")(f)
+        s_tv = build_selector(physics, "tv", max_iters=500, tol_step=1e-4, method="projected")(f)
+
+    r_mp = u - s_mp
+    r_tv = u - s_tv
+    f_norm = f.norm().clamp_min(1e-12)
+    stats = {}
+    for key, sel, res in (("mp", s_mp, r_mp), ("tv", s_tv, r_tv)):
+        sel_c = sel.clamp(0, 1)
+        stats[key] = {
+            "psnr": calculate_psnr(sel_c, u),
+            "ssim": calculate_ssim(sel_c, u),
+            "res_l2": res.norm().item(),
+            "dc_rel": ((physics.A(sel) - f).norm() / f_norm).item(),
+            "null_rel": (physics.A(res).norm() / f_norm).item(),
+        }
+        print(
+            f"{key.upper()}: PSNR {stats[key]['psnr']:.2f} | SSIM {stats[key]['ssim']:.3f} | "
+            f"||u - S(f)||_2 = {stats[key]['res_l2']:.2f} | ||K(u - S(f))||/||f|| = {stats[key]['null_rel']:.2e}"
+        )
+
+    u_np = u[0, 0].clamp(0, 1).detach().cpu().numpy()
+    s_mp_np = s_mp[0, 0].clamp(0, 1).detach().cpu().numpy()
+    s_tv_np = s_tv[0, 0].clamp(0, 1).detach().cpu().numpy()
+    r_mp_t = r_mp[0, 0].detach().cpu()
+    r_tv_t = r_tv[0, 0].detach().cpu()
+    v_lim = max(
+        r_mp_t.abs().quantile(0.995).item(),
+        r_tv_t.abs().quantile(0.995).item(),
+        1e-12,
+    )
+
+    titles = (
+        r"Ground truth $u$",
+        r"MP selection $S_{\mathrm{MP}}(f)$",
+        r"Residual $u - S_{\mathrm{MP}}(f) \in \mathcal{N}(K)$",
+        r"TV selection $S_{\mathrm{TV}}(f)$",
+        r"Residual $u - S_{\mathrm{TV}}(f) \in \mathcal{N}(K)$",
+    )
+    rc = {
+        "font.family": "serif",
+        "mathtext.fontset": "stix",
+        "axes.edgecolor": "#333333",
+        "axes.linewidth": 0.7,
+    }
+    badge_kw = {
+        "ha": "left",
+        "va": "bottom",
+        "fontsize": 8.6,
+        "fontweight": "bold",
+        "color": "white",
+        "linespacing": 1.25,
+        "bbox": {
+            "boxstyle": "round,pad=0.28",
+            "facecolor": (0.0, 0.0, 0.0, 0.72),
+            "edgecolor": "none",
+        },
+    }
+
+    pct = int(round(100 * compression))
+    with plt.rc_context(rc):
+        fig, axes = plt.subplots(
+            1, 5,
+            figsize=(14.0, 3.05 if show_title else 2.75),
+            squeeze=True,
+            facecolor="white",
+        )
+        fig.subplots_adjust(
+            left=0.015,
+            right=0.925,
+            top=0.79 if show_title else 0.87,
+            bottom=0.03,
+            wspace=0.055,
+        )
+
+        axes[0].imshow(u_np, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        axes[1].imshow(s_mp_np, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        axes[2].imshow(r_mp_t.numpy(), cmap="RdBu_r", vmin=-v_lim, vmax=v_lim, interpolation="nearest")
+        axes[3].imshow(s_tv_np, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        res_im = axes[4].imshow(r_tv_t.numpy(), cmap="RdBu_r", vmin=-v_lim, vmax=v_lim, interpolation="nearest")
+
+        for ax, title in zip(axes, titles):
+            ax.set_title(title, fontsize=10.5, pad=7)
             ax.set_xticks([])
             ax.set_yticks([])
-            if res is None:
-                ax.set_frame_on(False)
-                continue
-            if c_idx == 3:
-                err_im = ax.imshow(res["error"].squeeze(0).numpy(), cmap="inferno", vmin=0, vmax=err_max, interpolation="nearest")
-            elif c_idx == 4:
-                row_net_im = ax.imshow(res["hallucination"].squeeze(0).numpy(), cmap="RdBu_r", vmin=-row_net_lim, vmax=row_net_lim, interpolation="nearest")
-            elif c_idx == 5:
-                row_net_im = ax.imshow(res["null_component"].squeeze(0).numpy(), cmap="RdBu_r", vmin=-row_net_lim, vmax=row_net_lim, interpolation="nearest")
-            else:
-                ax.imshow(res["panels"][c_idx].clamp(0, 1).squeeze(0).numpy(), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
-        axes[r_idx, 0].set_ylabel(
-            f"{kind.upper()} (epoch {res['epoch']})" if res is not None else f"{kind.upper()} (not available)",
-            fontsize=12, fontweight="bold",
-        )
-        if res is not None:
-            axes[r_idx, 1].text(
-                0.04, 0.04, f"PSNR {res['base_psnr']:.1f} dB",
-                transform=axes[r_idx, 1].transAxes, ha="left", va="bottom",
-                fontsize=10, fontweight="bold", color="white",
-                bbox={"facecolor": "black", "alpha": 0.75, "edgecolor": "none", "pad": 4},
-            )
-            axes[r_idx, 2].text(
-                0.04, 0.04, f"PSNR {res['psnr']:.1f} dB\nSSIM {res['ssim']:.2f}",
-                transform=axes[r_idx, 2].transAxes, ha="left", va="bottom",
-                fontsize=11, fontweight="bold", color="white",
-                bbox={"facecolor": "black", "alpha": 0.75, "edgecolor": "none", "pad": 5},
-            )
-            if row_net_im is not None:
-                fig.colorbar(row_net_im, ax=axes[r_idx, 5], label=f"{kind.upper()} U_theta", shrink=0.85)
-            print(f"{kind.upper()}: base {res['base_psnr']:.2f} dB -> G-DNSN {res['psnr']:.2f} dB | SSIM {res['ssim']:.3f} | res {res['residual']:.2e}")
+            ax.set_aspect("equal")
 
-    op_labels = {
-        "scrambled_hadamard": (
-            f"Scrambled Hadamard (operator shift, seed={resolved_eval_seed})"
-            if resolved_eval_seed != seed
-            else f"Scrambled Hadamard (seed={seed})"
-        ),
-        "hadamard": "Unscrambled Hadamard (operator shift)",
-        "gaussian": f"Gaussian CS matrix (operator shift, seed={resolved_eval_seed})",
-    }
-    img_name = Path(image_path).name if image_path is not None else "AFHQ test 005000"
-    fig.suptitle(f"Single-Pixel Imaging ({int(round(100 * compression))}% compression) — {op_labels[forward_matrix]} — {img_name}", fontsize=13)
-    if err_im is not None:
-        fig.colorbar(err_im, ax=axes[:, 3].tolist(), label="Absolute error (intensity)", shrink=0.8)
-    plt.show()
-    return rows
+        axes[1].text(
+            0.04, 0.04,
+            f"PSNR {stats['mp']['psnr']:.2f}\nSSIM {stats['mp']['ssim']:.3f}",
+            transform=axes[1].transAxes, **badge_kw,
+        )
+        axes[2].text(
+            0.04, 0.04,
+            rf"$\|r\|_2 = {stats['mp']['res_l2']:.2f}$",
+            transform=axes[2].transAxes, **badge_kw,
+        )
+        axes[3].text(
+            0.04, 0.04,
+            f"PSNR {stats['tv']['psnr']:.2f}\nSSIM {stats['tv']['ssim']:.3f}",
+            transform=axes[3].transAxes, **badge_kw,
+        )
+        axes[4].text(
+            0.04, 0.04,
+            rf"$\|r\|_2 = {stats['tv']['res_l2']:.2f}$",
+            transform=axes[4].transAxes, **badge_kw,
+        )
+
+        # Shared height-matched colorbar for both null-space residual panels
+        fig.canvas.draw()
+        pos = axes[4].get_position()
+        cax = fig.add_axes([pos.x1 + 0.008, pos.y0, 0.011, pos.height])
+        cbar = fig.colorbar(res_im, cax=cax)
+        cbar.locator = MaxNLocator(nbins=3, symmetric=True)
+        cbar.update_ticks()
+        cbar.ax.tick_params(labelsize=8.2, length=2.5, width=0.6, pad=2)
+        cbar.outline.set_linewidth(0.6)
+        cbar.outline.set_edgecolor("#444444")
+
+        if show_title:
+            fig.suptitle(
+                rf"SPI ({pct}%) — Feasible Selections and Null-Space Residuals in $\mathcal{{N}}(K)$",
+                fontsize=12.5, fontweight="bold", y=0.955,
+            )
+
+        out_path: Optional[Path] = None
+        if save_path is not None:
+            out_path = Path(save_path)
+            if not out_path.is_absolute():
+                out_path = root / out_path
+        elif save_pdf:
+            img_part = f"_{Path(image_path).stem}" if image_path is not None else ""
+            out_path = root / "figures" / f"spi{pct}_feasible_selections_residuals{img_part}.pdf"
+
+        if out_path is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out_path, dpi=dpi, bbox_inches="tight", facecolor="white")
+            print(f"Saved figure: {out_path}")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+
+    return stats

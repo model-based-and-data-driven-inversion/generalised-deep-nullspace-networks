@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 import matplotlib.pyplot as plt
+from matplotlib.colors import LinearSegmentedColormap, SymLogNorm
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 import torch
 import torch.nn.functional as F
@@ -78,6 +80,9 @@ def load_mri_datasets(
 ) -> Tuple[SelectionPairDataset, SelectionPairDataset, Dict[str, Path]]:
     """Load (or build) and validate cached clean MRI (u, f, S(f)) train/test datasets."""
     cache_dir = Path(cache_dir)
+    if selector == "crr":
+        max_iters = min(max_iters, 150)
+        batch_size = max(batch_size, 64)
     if train_limit is not None and test_limit is not None:
         lim_tag = f"_tr{int(train_limit)}_te{int(test_limit)}"
         paths = {
@@ -426,6 +431,195 @@ def plot_mri_reconstruction(
     return fig
 
 
+def _render_mri_comparison_grid(
+    rows: Dict[str, Dict[str, Any]],
+    kinds: Sequence[str],
+    titles: Sequence[str],
+    suptitle: str,
+    root: Path,
+    default_pdf_name: str,
+    save_pdf: bool = False,
+    save_path: Optional[Union[str, Path]] = None,
+    dpi: int = 300,
+    show: bool = True,
+    grayscale: bool = True,
+    show_title: bool = False,
+) -> None:
+    """Render a publication-ready 6-column MRI comparison grid with shared bottom colorbars."""
+    err_max = max(max((r["error"].max().item() for r in rows.values()), default=0.0), 1e-12)
+    net_lim = max(
+        max((r["hallucination"][0].abs().max().item() for r in rows.values()), default=0.0),
+        1e-12,
+    )
+    if grayscale:
+        err_cmap = "gray"
+        net_cmap = LinearSegmentedColormap.from_list(
+            "sym_gray", [(0.0, "#ffffff"), (0.5, "#000000"), (1.0, "#ffffff")],
+        )
+    else:
+        err_cmap = "inferno"
+        net_cmap = LinearSegmentedColormap.from_list(
+            "dark_div",
+            [
+                (0.00, "#d8f3ff"),
+                (0.22, "#2b8cbe"),
+                (0.40, "#08306b"),
+                (0.50, "#000000"),
+                (0.60, "#7f0000"),
+                (0.78, "#e34a33"),
+                (1.00, "#fff0cc"),
+            ],
+        )
+    linthresh = max(min(0.15, 0.1 * net_lim), 1e-6)
+    net_norm = SymLogNorm(linthresh=linthresh, linscale=0.5, vmin=-net_lim, vmax=net_lim)
+
+    rc = {
+        "font.family": "serif",
+        "mathtext.fontset": "stix",
+        "axes.edgecolor": "#333333",
+        "axes.linewidth": 0.7,
+    }
+    badge_kw = {
+        "ha": "left",
+        "va": "bottom",
+        "fontsize": 11.4,
+        "fontweight": "bold",
+        "color": "white",
+        "linespacing": 1.22,
+        "bbox": {
+            "boxstyle": "round,pad=0.28",
+            "facecolor": (0.0, 0.0, 0.0, 0.78),
+            "edgecolor": "none",
+        },
+    }
+
+    with plt.rc_context(rc):
+        n_rows, n_cols = len(kinds), 6
+        cell = 2.45
+        gap = 0.055
+        margin_l, margin_r = 0.56, 0.12
+        margin_t = 0.72 if show_title else 0.42
+        margin_b = 0.70
+        fig_w = margin_l + n_cols * cell + (n_cols - 1) * gap + margin_r
+        fig_h = margin_b + n_rows * cell + (n_rows - 1) * gap + margin_t
+        fig, axes = plt.subplots(
+            n_rows, n_cols,
+            figsize=(fig_w, fig_h),
+            squeeze=False,
+            facecolor="white",
+        )
+        fig.subplots_adjust(
+            left=margin_l / fig_w,
+            right=1.0 - margin_r / fig_w,
+            top=1.0 - margin_t / fig_h,
+            bottom=margin_b / fig_h,
+            wspace=gap / cell,
+            hspace=gap / cell,
+        )
+
+        col_ims: Dict[int, Any] = {}
+        for r_idx, kind in enumerate(kinds):
+            res = rows.get(kind)
+            halluc_real = res["hallucination"][0] if res is not None else None
+            for c_idx, title in enumerate(titles):
+                ax = axes[r_idx, c_idx]
+                if r_idx == 0:
+                    ax.set_title(title, fontsize=13.5, pad=9)
+                ax.set_xticks([])
+                ax.set_yticks([])
+                ax.set_aspect("equal")
+                if res is None:
+                    ax.set_frame_on(False)
+                    continue
+                if c_idx == 4:
+                    col_ims[c_idx] = ax.imshow(
+                        res["error"].numpy(),
+                        cmap=err_cmap, vmin=0, vmax=err_max, interpolation="nearest",
+                    )
+                elif c_idx == 5:
+                    col_ims[c_idx] = ax.imshow(
+                        halluc_real.numpy(),
+                        cmap=net_cmap, norm=net_norm, interpolation="nearest",
+                    )
+                else:
+                    col_ims[c_idx] = ax.imshow(
+                        res["panels"][c_idx].numpy(),
+                        cmap="gray", vmin=0, vmax=1, interpolation="nearest",
+                    )
+
+            axes[r_idx, 0].set_ylabel(
+                kind.upper() if res is not None else f"{kind.upper()}\n(N/A)",
+                fontsize=14.5, fontweight="bold", labelpad=10,
+            )
+
+            if res is not None:
+                axes[r_idx, 2].text(
+                    0.04, 0.04,
+                    f"PSNR {res['psnr_base']:.2f}\nSSIM {res['ssim_base']:.3f}",
+                    transform=axes[r_idx, 2].transAxes,
+                    **badge_kw,
+                )
+                axes[r_idx, 3].text(
+                    0.04, 0.04,
+                    f"PSNR {res['psnr']:.2f}\nSSIM {res['ssim']:.3f}",
+                    transform=axes[r_idx, 3].transAxes,
+                    **badge_kw,
+                )
+
+        # Shared horizontal colorbars below all 6 columns (slightly inset so edge ticks never touch)
+        fig.canvas.draw()
+        cbar_h = 0.16 / fig_h
+        cbar_gap = 0.12 / fig_h
+        for c_idx in range(n_cols):
+            im = col_ims.get(c_idx)
+            if im is None:
+                continue
+            pos = axes[-1, c_idx].get_position()
+            pad_x = 0.06 * pos.width
+            cax = fig.add_axes([pos.x0 + pad_x, pos.y0 - cbar_gap - cbar_h, pos.width - 2 * pad_x, cbar_h])
+            cbar = fig.colorbar(im, cax=cax, orientation="horizontal")
+            if c_idx < 4:
+                cbar.set_ticks([0.0, 0.5, 1.0])
+                cbar.ax.set_xticklabels(["0", "0.5", "1"])
+            elif c_idx == 4:
+                cbar.locator = MaxNLocator(nbins=3)
+                cbar.update_ticks()
+            else:
+                if net_lim >= 1.0:
+                    outer = float(int(net_lim)) if net_lim >= 2.0 else round(net_lim, 1)
+                    mid = round(linthresh * 2, 1) if outer >= 1.0 else round(net_lim / 4, 2)
+                    ticks = [-outer, -mid, 0.0, mid, outer] if mid < 0.6 * outer else [-outer, 0.0, outer]
+                else:
+                    outer = round(net_lim, 2)
+                    mid = round(linthresh * 1.5, 2)
+                    ticks = [-outer, -mid, 0.0, mid, outer] if 0 < mid < 0.55 * outer else [-outer, 0.0, outer]
+                cbar.set_ticks(ticks)
+                cbar.ax.set_xticklabels([f"{t:g}" for t in ticks])
+            cbar.ax.tick_params(labelsize=10.5, length=3.0, width=0.75, pad=3)
+            cbar.outline.set_linewidth(0.7)
+            cbar.outline.set_edgecolor("#444444")
+
+        if show_title:
+            fig.suptitle(suptitle, fontsize=14, fontweight="bold", y=1.0 - 0.18 / fig_h)
+
+        out_path: Optional[Path] = None
+        if save_path is not None:
+            out_path = Path(save_path)
+            if not out_path.is_absolute():
+                out_path = root / out_path
+        elif save_pdf:
+            out_path = root / "figures" / default_pdf_name
+
+        if out_path is not None:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            fig.savefig(out_path, dpi=dpi, bbox_inches="tight", facecolor="white")
+            print(f"Saved figure: {out_path}")
+        if show:
+            plt.show()
+        else:
+            plt.close(fig)
+
+
 @torch.no_grad()
 def plot_mri_comparison(
     root: Union[str, Path],
@@ -434,17 +628,26 @@ def plot_mri_comparison(
     size: int,
     file_name: Optional[str],
     device: Union[str, torch.device],
+    crr_checkpoint: Optional[Union[str, Path]] = None,
     tv_checkpoint: Optional[Union[str, Path]] = None,
     mp_checkpoint: Optional[Union[str, Path]] = None,
     noisy: bool = False,
+    sample_index: int = 0,
+    kinds: Sequence[str] = ("crr", "tv", "mp"),
+    save_pdf: bool = False,
+    save_path: Optional[Union[str, Path]] = None,
+    dpi: int = 300,
+    show: bool = True,
+    grayscale: bool = True,
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Optional[Path]]]:
-    """Compare trained TV and MP G-DNSN checkpoints on the first test image."""
+    """Compare trained CRR, TV, and MP G-DNSN checkpoints on a test image (``sample_index``)."""
     root = Path(root)
-    kinds: Sequence[str] = ("tv", "mp")
     suffix = "_noisy" if noisy else ""
+    explicit = {"crr": crr_checkpoint, "tv": tv_checkpoint, "mp": mp_checkpoint}
     paths: Dict[str, Optional[Path]] = {
-        "tv": Path(tv_checkpoint) if tv_checkpoint is not None else latest_mri_checkpoint(root / "runs", anatomy, "tv", acceleration, suffix),
-        "mp": Path(mp_checkpoint) if mp_checkpoint is not None else latest_mri_checkpoint(root / "runs", anatomy, "mp", acceleration, suffix),
+        k: Path(explicit[k]) if explicit.get(k) is not None
+        else latest_mri_checkpoint(root / "runs", anatomy, k, acceleration, suffix)
+        for k in kinds
     }
     expected_source = file_name or f"demo_mini_subset_fastmri_{anatomy}.pt"
     rows: Dict[str, Dict[str, Any]] = {}
@@ -469,23 +672,25 @@ def plot_mri_comparison(
             if cmeta["source_file"] != expected_source or cmeta["size"] != size:
                 raise ValueError("Checkpoint differs from the configured dataset/size.")
 
-            u, f, base = (cache[k][:1].to(device, copy=True) for k in ("u", "f", "selection"))
+            u, f, base = (cache[k][sample_index:sample_index + 1].to(device, copy=True) for k in ("u", "f", "selection"))
             recon = model(f, base=base)
             halluc = model.hallucinate(base)[0].detach().cpu()
             target = complex_magnitude(u)
+            base_mag = complex_magnitude(base).clamp(0, 1)
             pred = complex_magnitude(recon).clamp(0, 1)
             diff_norm = (model.physics.A(recon) - f).norm()
             rel = diff_norm / f.norm().clamp_min(1e-12)
             kspace = torch.log1p(complex_magnitude(f))
             kspace /= kspace.amax().clamp_min(1e-12)
             rows[kind] = {
-                "panels": tuple(x[0, 0].detach().cpu() for x in (target, kspace, complex_magnitude(base).clamp(0, 1), pred)),
+                "panels": tuple(x[0, 0].detach().cpu() for x in (target, kspace, base_mag, pred)),
                 "error": (pred - target).abs()[0, 0].cpu(),
                 "hallucination": halluc,
                 "ground_truth": u.cpu(), "measurement": f.cpu(),
                 "mask": cmeta["mask"], "source_sha256": cmeta["source_sha256"],
-                "name": cmeta["names"][0], "epoch": ckpt["epoch"],
+                "name": cmeta["names"][sample_index], "epoch": ckpt["epoch"],
                 "delta": float(cmeta.get("delta", 0.0)),
+                "psnr_base": calculate_psnr(base_mag, target), "ssim_base": calculate_ssim(base_mag, target),
                 "psnr": calculate_psnr(pred, target), "ssim": calculate_ssim(pred, target),
                 "residual": rel.item(), "discrepancy": diff_norm.item(),
             }
@@ -500,47 +705,45 @@ def plot_mri_comparison(
             if not torch.equal(row[key], ref[key]):
                 raise ValueError(f"Available models must share the same {key}.")
 
-    err_max = max(max((r["error"].max().item() for r in rows.values()), default=0.0), 1e-12)
-    fig, axes = plt.subplots(2, 5, figsize=(18, 7), squeeze=False, layout="constrained")
-    sel_title = "Morozov |R_delta(f^delta)|" if noisy else "Selection |S(f)|"
-    titles = ("Ground truth |u|", "log(1 + |k-space|)", sel_title, "G-DNSN |recon|", "Absolute |error|")
-    err_im = None
-    for r_idx, kind in enumerate(kinds):
+    for kind in kinds:
         res = rows.get(kind)
-        for c_idx, title in enumerate(titles):
-            ax = axes[r_idx, c_idx]
-            ax.set_title(title, fontsize=11)
-            ax.set_xticks([])
-            ax.set_yticks([])
-            if res is None:
-                ax.set_frame_on(False)
-                continue
-            if c_idx == 4:
-                err_im = ax.imshow(res["error"].numpy(), cmap="inferno", vmin=0, vmax=err_max, interpolation="nearest")
-            else:
-                ax.imshow(res["panels"][c_idx].numpy(), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
-        axes[r_idx, 0].set_ylabel(
-            f"{kind.upper()} (epoch {res['epoch']})" if res is not None else f"{kind.upper()} (not available)",
-            fontsize=12, fontweight="bold",
-        )
-        if res is not None:
-            axes[r_idx, 3].text(
-                0.04, 0.04, f"PSNR {res['psnr']:.1f} dB\nSSIM {res['ssim']:.2f}",
-                transform=axes[r_idx, 3].transAxes, ha="left", va="bottom",
-                fontsize=11, fontweight="bold", color="white",
-                bbox={"facecolor": "black", "alpha": 0.75, "edgecolor": "none", "pad": 5},
+        if res is None:
+            continue
+        if res["delta"] > 0:
+            print(
+                f"{kind.upper()}: base {res['psnr_base']:.2f} / {res['ssim_base']:.3f} -> "
+                f"G-DNSN {res['psnr']:.2f} / {res['ssim']:.3f} | ||Ku-f^delta|| {res['discrepancy']:.2f} (delta={res['delta']:.2f})"
             )
-            if res["delta"] > 0:
-                print(f"{kind.upper()}: {paths[kind]} | ||Ku-f^delta|| {res['discrepancy']:.2f} (delta={res['delta']:.2f})")
-            else:
-                print(f"{kind.upper()}: {paths[kind]} | complex residual {res['residual']:.2e}")
+        else:
+            print(
+                f"{kind.upper()}: base {res['psnr_base']:.2f} / {res['ssim_base']:.3f} -> "
+                f"G-DNSN {res['psnr']:.2f} / {res['ssim']:.3f} | rel res {res['residual']:.2e}"
+            )
 
-    regime = "noisy" if noisy else "clean"
-    sample_label = f"first test image {ref['name']}" if ref is not None else "no trained checkpoints available"
-    fig.suptitle(f"FastMRI {anatomy}, {acceleration}× ({regime}) — {sample_label}: TV and MP", fontsize=14)
-    if err_im is not None:
-        fig.colorbar(err_im, ax=axes[:, 4].tolist(), label="Absolute magnitude error", shrink=0.8)
-    plt.show()
+    sel_title = r"Morozov $|R_\delta(f^\delta)|$" if noisy else r"Selection $|S(f)|$"
+    titles = (
+        r"Ground truth $|u^\dagger|$",
+        r"$\log(1 + |k\mathrm{-space}|)$",
+        sel_title,
+        r"G-DNSN $|\Lambda_\theta(f)|$",
+        r"Absolute error",
+        r"Network output $U_\theta(S(f))$",
+    )
+    regime_suffix = ", noisy" if noisy else ""
+    suptitle = f"MRI {anatomy} ({acceleration}×{regime_suffix}) — 1D Cartesian"
+    _render_mri_comparison_grid(
+        rows=rows,
+        kinds=kinds,
+        titles=titles,
+        suptitle=suptitle,
+        root=root,
+        default_pdf_name=f"mri_{anatomy}_x{acceleration}_cartesian{suffix}.pdf",
+        save_pdf=save_pdf,
+        save_path=save_path,
+        dpi=dpi,
+        show=show,
+        grayscale=grayscale,
+    )
     return rows, paths
 
 
@@ -699,18 +902,26 @@ def plot_mri_ood_mask_comparison(
     mask_type: str = "spiral",
     center_fraction: float = 0.08,
     mask_seed: int = 0,
+    crr_checkpoint: Optional[Union[str, Path]] = None,
     tv_checkpoint: Optional[Union[str, Path]] = None,
     mp_checkpoint: Optional[Union[str, Path]] = None,
     noisy: bool = False,
     sample_index: int = 0,
+    kinds: Sequence[str] = ("crr", "tv", "mp"),
+    save_pdf: bool = False,
+    save_path: Optional[Union[str, Path]] = None,
+    dpi: int = 300,
+    show: bool = True,
+    grayscale: bool = True,
 ) -> Dict[str, Dict[str, Any]]:
-    """Zero-shot operator-shift evaluation of trained TV and MP MRI G-DNSN models under an OOD k-space mask."""
+    """Zero-shot operator-shift evaluation of trained CRR, TV, and MP MRI G-DNSN models under an OOD k-space mask."""
     root = Path(root)
-    kinds: Sequence[str] = ("tv", "mp")
     suffix = "_noisy" if noisy else ""
+    explicit = {"crr": crr_checkpoint, "tv": tv_checkpoint, "mp": mp_checkpoint}
     paths: Dict[str, Optional[Path]] = {
-        "tv": Path(tv_checkpoint) if tv_checkpoint is not None else latest_mri_checkpoint(root / "runs", anatomy, "tv", acceleration, suffix),
-        "mp": Path(mp_checkpoint) if mp_checkpoint is not None else latest_mri_checkpoint(root / "runs", anatomy, "mp", acceleration, suffix),
+        k: Path(explicit[k]) if explicit.get(k) is not None
+        else latest_mri_checkpoint(root / "runs", anatomy, k, acceleration, suffix)
+        for k in kinds
     }
 
     ood_mask = make_mri_ood_mask(
@@ -720,7 +931,6 @@ def plot_mri_ood_mask_comparison(
     ood_physics = MRIPhysics(img_size=(2, size, size), mask=ood_mask, device=device)
 
     rows: Dict[str, Dict[str, Any]] = {}
-    sample_name = f"test[{sample_index}]"
 
     for kind, path in paths.items():
         if path is None:
@@ -734,8 +944,6 @@ def plot_mri_ood_mask_comparison(
             cache_path = root / cache_path
         cache = torch.load(cache_path, map_location="cpu", weights_only=True, mmap=True)
         u = cache["u"][sample_index:sample_index + 1].to(device, copy=True)
-        if "names" in cache["metadata"] and sample_index < len(cache["metadata"]["names"]):
-            sample_name = str(cache["metadata"]["names"][sample_index])
 
         f_clean = ood_physics.A(u)
         noise_std = float(saved.get("noise_std", 0.0)) if noisy else 0.0
@@ -755,6 +963,7 @@ def plot_mri_ood_mask_comparison(
 
         base = ood_selector(f_meas)
         recon = ood_model(f_meas, base=base)
+        halluc = ood_model.hallucinate(base)[0].detach().cpu()
 
         target = complex_magnitude(u)
         base_mag = complex_magnitude(base).clamp(0, 1)
@@ -770,6 +979,7 @@ def plot_mri_ood_mask_comparison(
                 pred_mag[0, 0].detach().cpu(),
             ),
             "error": (pred_mag - target).abs()[0, 0].detach().cpu(),
+            "hallucination": halluc,
             "epoch": ckpt["epoch"],
             "delta": delta,
             "psnr_base": calculate_psnr(base_mag, target),
@@ -780,62 +990,53 @@ def plot_mri_ood_mask_comparison(
             "discrepancy": diff_norm,
         }
 
-    err_max = max(max((r["error"].max().item() for r in rows.values()), default=0.0), 1e-12)
-    fig, axes = plt.subplots(2, 5, figsize=(18, 7), squeeze=False, layout="constrained")
-    sel_title = "Morozov |R_delta(f^delta)|" if noisy else "Selection |S(f)|"
-    mask_pct = 100.0 * ood_mask.mean().item()
-    titles = ("Ground truth |u|", f"OOD mask: {mask_type} ({mask_pct:.1f}%)", sel_title, "G-DNSN |recon|", "Absolute |error|")
-    err_im = None
-    for r_idx, kind in enumerate(kinds):
+    for kind in kinds:
         res = rows.get(kind)
-        for c_idx, title in enumerate(titles):
-            ax = axes[r_idx, c_idx]
-            ax.set_title(title, fontsize=11)
-            ax.set_xticks([])
-            ax.set_yticks([])
-            if res is None:
-                ax.set_frame_on(False)
-                continue
-            if c_idx == 4:
-                err_im = ax.imshow(res["error"].numpy(), cmap="inferno", vmin=0, vmax=err_max, interpolation="nearest")
-            else:
-                ax.imshow(res["panels"][c_idx].numpy(), cmap="gray", vmin=0, vmax=1, interpolation="nearest")
-        axes[r_idx, 0].set_ylabel(
-            f"{kind.upper()} (epoch {res['epoch']})" if res is not None else f"{kind.upper()} (not available)",
-            fontsize=12, fontweight="bold",
-        )
-        if res is not None:
-            axes[r_idx, 2].text(
-                0.04, 0.04, f"PSNR {res['psnr_base']:.1f} dB\nSSIM {res['ssim_base']:.2f}",
-                transform=axes[r_idx, 2].transAxes, ha="left", va="bottom",
-                fontsize=10, fontweight="bold", color="white",
-                bbox={"facecolor": "black", "alpha": 0.75, "edgecolor": "none", "pad": 4},
+        if res is None:
+            continue
+        if res["delta"] > 0:
+            print(
+                f"[{mask_type}] {kind.upper()}: base {res['psnr_base']:.2f} / {res['ssim_base']:.3f} -> "
+                f"G-DNSN {res['psnr']:.2f} / {res['ssim']:.3f} | ||Ku-f^delta|| {res['discrepancy']:.2f} (delta={res['delta']:.2f})"
             )
-            axes[r_idx, 3].text(
-                0.04, 0.04, f"PSNR {res['psnr']:.1f} dB\nSSIM {res['ssim']:.2f}",
-                transform=axes[r_idx, 3].transAxes, ha="left", va="bottom",
-                fontsize=11, fontweight="bold", color="white",
-                bbox={"facecolor": "black", "alpha": 0.75, "edgecolor": "none", "pad": 5},
+        else:
+            print(
+                f"[{mask_type}] {kind.upper()}: base {res['psnr_base']:.2f} / {res['ssim_base']:.3f} -> "
+                f"G-DNSN {res['psnr']:.2f} / {res['ssim']:.3f} | rel res {res['residual']:.2e}"
             )
-            if res["delta"] > 0:
-                print(
-                    f"[{mask_type}] {kind.upper()}: base PSNR {res['psnr_base']:.2f} -> G-DNSN {res['psnr']:.2f} dB "
-                    f"| SSIM {res['ssim']:.3f} | ||Ku-f^delta|| {res['discrepancy']:.2f} (delta={res['delta']:.2f})"
-                )
-            else:
-                print(
-                    f"[{mask_type}] {kind.upper()}: base PSNR {res['psnr_base']:.2f} -> G-DNSN {res['psnr']:.2f} dB "
-                    f"| SSIM {res['ssim']:.3f} | rel res {res['residual']:.2e}"
-                )
 
-    regime = "noisy" if noisy else "clean"
-    fig.suptitle(
-        f"FastMRI {anatomy}, {acceleration}× ({regime}) — OOD mask '{mask_type}' ({mask_pct:.1f}% sampled) — {sample_name}: TV vs MP",
-        fontsize=14,
+    mask_labels = {
+        "spiral": "Spiral",
+        "random_2d": "2D Random",
+        "radial": "Radial",
+        "horizontal": "Horizontal Cartesian",
+    }
+    mask_label = mask_labels.get(mask_type, mask_type)
+    mask_pct = 100.0 * ood_mask.mean().item()
+    sel_title = r"Morozov $|R_\delta(f^\delta)|$" if noisy else r"Selection $|S(f)|$"
+    titles = (
+        r"Ground truth $|u^\dagger|$",
+        f"Mask ({mask_pct:.0f}%)",
+        sel_title,
+        r"G-DNSN $|\Lambda_\theta(f)|$",
+        r"Absolute error",
+        r"Network output $U_\theta(S(f))$",
     )
-    if err_im is not None:
-        fig.colorbar(err_im, ax=axes[:, 4].tolist(), label="Absolute magnitude error", shrink=0.8)
-    plt.show()
+    regime_suffix = ", noisy" if noisy else ""
+    suptitle = f"MRI {anatomy} ({acceleration}×{regime_suffix}) — {mask_label} mask"
+    _render_mri_comparison_grid(
+        rows=rows,
+        kinds=kinds,
+        titles=titles,
+        suptitle=suptitle,
+        root=root,
+        default_pdf_name=f"mri_{anatomy}_x{acceleration}_{mask_type}{suffix}.pdf",
+        save_pdf=save_pdf,
+        save_path=save_path,
+        dpi=dpi,
+        show=show,
+        grayscale=grayscale,
+    )
     return rows
 
 
